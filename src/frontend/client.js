@@ -28,7 +28,8 @@ export function createClient({ ctx, now = Date.now, clientId = randomId() }) {
 	function publish() {
 		if (disposed) return;
 		view = compute();
-		for (const listener of [...listeners]) listener();
+		// A subscriber that an earlier one removed in this round (a closed dialog) is skipped.
+		for (const listener of [...listeners]) if (listeners.has(listener)) listener();
 	}
 
 	/** Calls reach the backend one at a time and in order, so that a late `stop`

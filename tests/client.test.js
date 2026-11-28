@@ -191,3 +191,13 @@ test('after dispose nothing is published any more', async t => {
 	client.tick();
 	assert.deepEqual(published, ['Study 0m']);
 });
+
+test('a subscriber removed during a round is not called in that round', async t => {
+	const { client } = setup(t);
+	const calls = [];
+	let removeSecond;
+	client.subscribe(() => { calls.push('first'); removeSecond(); });
+	removeSecond = client.subscribe(() => calls.push('second'));
+	await client.refresh();
+	assert.deepEqual(calls, ['first']);
+});
