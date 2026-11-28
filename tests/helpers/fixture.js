@@ -42,6 +42,15 @@ export function createFixture(t, { start = T0 } = {}) {
 		settings: null,
 	};
 
+	// ---- window focus, as the tracker reads it ---------------------------------------------
+	fixture.focused = true;
+	fixture.visibility = 'visible';
+	document.hasFocus = () => fixture.focused;
+	Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => fixture.visibility });
+	/** The page's window: input and focus events are dispatched on it. */
+	fixture.win = new EventTarget();
+	fixture.input = (type = 'keydown') => fixture.win.dispatchEvent(new Event(type));
+
 	// ---- the real backend behind the bridge -------------------------------------------
 	const handlers = new Map(), backendCleanups = [], notificationListeners = new Set();
 	activateBackend({
