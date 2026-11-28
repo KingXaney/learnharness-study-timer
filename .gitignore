@@ -1,0 +1,5 @@
+node_modules/
+dist/
+data/
+.planning/
+.DS_Store
