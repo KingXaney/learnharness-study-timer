@@ -60,3 +60,22 @@ test('build refuses a linked output directory', async t => {
 	await assert.rejects(build({ out }), /linked/);
 	assert.equal(fs.readFileSync(path.join(real, 'precious.txt'), 'utf8'), 'keep me');
 });
+
+test('the local-install helper accepts the built package', async t => {
+	const { installPluginLocal } = await import('../scripts/install-plugin-local.mjs');
+	const directory = temporaryDirectory(t);
+	const project = path.join(directory, 'project');
+	const pluginsDirectory = path.join(directory, 'plugins');
+	fs.mkdirSync(project);
+	fs.mkdirSync(pluginsDirectory);
+	await build({ out: path.join(project, 'dist') });
+
+	const result = installPluginLocal({ project, pluginsDirectory });
+	assert.equal(result.id, 'study-timer');
+	assert.equal(result.copied, true);
+	const installed = path.join(fs.realpathSync(pluginsDirectory), 'study-timer', 'dist');
+	assert.equal(result.directory, installed);
+	for (const file of ['manifest.json', 'main.js', 'backend.cjs', 'styles.css']) {
+		assert.ok(fs.statSync(path.join(installed, file)).isFile(), `${file} is installed`);
+	}
+});
