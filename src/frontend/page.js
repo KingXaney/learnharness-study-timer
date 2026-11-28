@@ -34,9 +34,14 @@ export function mountPage({ ctx, client, doc, container, signal, locale }) {
 	const chartBox = element(doc, 'div', 'st-chart');
 	chartSection.append(element(doc, 'h2', 'st-label', 'Last 14 days'), chartBox);
 	const daysSection = part('section', 'st-section', 'days');
-	const table = element(doc, 'table', 'st-table'), head = element(doc, 'thead'), headRow = element(doc, 'tr'), body = element(doc, 'tbody');
+	// A narrow layout stacks each row with CSS, which would drop the table's built-in
+	// meaning for assistive technology. The explicit roles keep it.
+	const withRole = (node, role) => { node.setAttribute('role', role); return node; };
+	const table = withRole(element(doc, 'table', 'st-table'), 'table');
+	const head = withRole(element(doc, 'thead'), 'rowgroup'), headRow = withRole(element(doc, 'tr'), 'row');
+	const body = withRole(element(doc, 'tbody'), 'rowgroup');
 	for (const title of ['Day', 'Study', 'Breaks', 'Goal']) {
-		const cell = element(doc, 'th', '', title);
+		const cell = withRole(element(doc, 'th', '', title), 'columnheader');
 		cell.setAttribute('scope', 'col');
 		headRow.append(cell);
 	}
@@ -79,11 +84,11 @@ export function mountPage({ ctx, client, doc, container, signal, locale }) {
 		if (signature === rowsDrawn) return;
 		rowsDrawn = signature;
 		replaceChildren(body, ...rows.map(([key, name, ...cells]) => {
-			const row = element(doc, 'tr');
+			const row = withRole(element(doc, 'tr'), 'row');
 			row.setAttribute('data-day', key);
-			const header = element(doc, 'th', '', name);
+			const header = withRole(element(doc, 'th', '', name), 'rowheader');
 			header.setAttribute('scope', 'row');
-			row.append(header, ...cells.map(text => element(doc, 'td', '', text)));
+			row.append(header, ...cells.map(text => withRole(element(doc, 'td', '', text), 'cell')));
 			return row;
 		}));
 	}

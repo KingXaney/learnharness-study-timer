@@ -110,7 +110,29 @@ test('the chart is one image with a summary, fourteen bars and a goal line', asy
 	assert.ok(heights[1] > heights[2] && heights[2] > heights[0] && heights[0] > heights[3], 'taller bars for longer days');
 	assert.equal(bars.at(-1).getAttribute('class'), 'st-bar st-bar-today');
 	assert.equal(all('[data-part="chart"] line[data-goal]').length, 1);
-	assert.equal(all('[data-part="chart"] text').length, 28, 'a weekday letter and a day number under each bar');
+});
+
+test('day labels sit under the chart as text of a fixed size, not inside the drawing', async t => {
+	const { container, all, fixture } = await setup(t, { prepare: fourDays });
+	assert.equal(all('[data-part="chart"] svg text').length, 0, 'text inside the drawing would shrink with it');
+	const labels = container.querySelector('[data-part="chart"] ol');
+	assert.equal(labels.getAttribute('aria-hidden'), 'true', 'the summary and the table already say this');
+	const days = all('[data-part="chart"] ol li');
+	assert.equal(days.length, 14);
+	assert.deepEqual(days.slice(-2).map(day => fixture.text(day)), ['T 26', 'F 27']);
+	assert.equal(days.at(-1).getAttribute('class'), 'st-chart-day st-chart-day-today');
+	assert.equal(days[0].getAttribute('class'), 'st-chart-day');
+});
+
+test('the table keeps its meaning when a narrow layout stacks its rows', async t => {
+	const { container, all } = await setup(t, { prepare: fourDays });
+	assert.equal(container.querySelector('table').getAttribute('role'), 'table');
+	assert.deepEqual(all('thead, tbody').map(group => group.getAttribute('role')), ['rowgroup', 'rowgroup']);
+	assert.ok(all('tr').every(row => row.getAttribute('role') === 'row'));
+	assert.ok(all('thead th').every(cell => cell.getAttribute('role') === 'columnheader'));
+	assert.ok(all('tbody th').every(cell => cell.getAttribute('role') === 'rowheader'));
+	assert.ok(all('tbody td').every(cell => cell.getAttribute('role') === 'cell'));
+	assert.equal(all('tbody tr').length, 4);
 });
 
 test('while studying, today grows on the page', async t => {
