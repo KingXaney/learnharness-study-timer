@@ -142,3 +142,29 @@ test('a ping that is already older than the idle limit does not leave a stretch 
 	assert.equal(state.stretch, null);
 	assert.deepEqual(log, []);
 });
+
+test('a saved state is read back strictly', async () => {
+	const { readState } = await import('../src/core/engine.js');
+	const saved = {
+		version: 1, stretch: { start: toIso(at(0)), last: toIso(at(3)) }, paused: true, carriedMs: 90_000, snoozeUntilMs: 1_800_000,
+		rounds: 2, lastStudyEnd: toIso(at(-9)), break: { start: toIso(at(4)), plannedMs: 300_000, kind: 'short' },
+	};
+	assert.deepEqual(readState(saved), saved);
+	assert.deepEqual(readState({ ...initialState(), somethingNewer: 1 }), initialState(), 'unknown keys are dropped');
+
+	const bad = [
+		'text', null, [],
+		{ ...saved, stretch: { start: 'soon', last: toIso(at(3)) } },
+		{ ...saved, stretch: { start: toIso(at(0)) } },
+		{ ...saved, paused: 'no' },
+		{ ...saved, carriedMs: -1 },
+		{ ...saved, carriedMs: '90000' },
+		{ ...saved, snoozeUntilMs: Number.NaN },
+		{ ...saved, rounds: 1.5 },
+		{ ...saved, rounds: -1 },
+		{ ...saved, lastStudyEnd: 12 },
+		{ ...saved, break: { start: toIso(at(4)), plannedMs: 0, kind: 'short' } },
+		{ ...saved, break: { start: toIso(at(4)), plannedMs: 300_000, kind: 'nap' } },
+	];
+	for (const value of bad) assert.throws(() => readState(value), /timer state/, JSON.stringify(value));
+});

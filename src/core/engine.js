@@ -7,7 +7,7 @@
  * both run it and always agree.
  */
 import { durations } from './settings.js';
-import { toIso, toMs } from './time.js';
+import { isInstant, toIso, toMs } from './time.js';
 
 export const STATE_VERSION = 1;
 
@@ -180,4 +180,30 @@ export function recover(state, settings, now) {
 	}
 	apply(settle(next, settings, now));
 	return { state: next, log };
+}
+
+const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isDuration = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+/** Read a saved working state. A value that does not fit is an error, never a
+ * silent reset; keys this version does not know are dropped. */
+export function readState(saved) {
+	const fail = what => { throw new Error(`The saved timer state is not valid: ${what}.`); };
+	if (!isRecord(saved)) fail('not an object');
+	const { stretch, paused, carriedMs, snoozeUntilMs, rounds, lastStudyEnd } = saved;
+	if (stretch !== null && !(isRecord(stretch) && isInstant(stretch.start) && isInstant(stretch.last))) fail('stretch');
+	if (typeof paused !== 'boolean') fail('paused');
+	if (!isDuration(carriedMs)) fail('carriedMs');
+	if (snoozeUntilMs !== null && !isDuration(snoozeUntilMs)) fail('snoozeUntilMs');
+	if (!Number.isInteger(rounds) || rounds < 0) fail('rounds');
+	if (lastStudyEnd !== null && !isInstant(lastStudyEnd)) fail('lastStudyEnd');
+	const pause = saved.break;
+	if (pause !== null && !(isRecord(pause) && isInstant(pause.start) && isDuration(pause.plannedMs) && pause.plannedMs > 0
+		&& (pause.kind === 'short' || pause.kind === 'long'))) fail('break');
+	return {
+		version: STATE_VERSION,
+		stretch: stretch && { start: stretch.start, last: stretch.last },
+		paused, carriedMs, snoozeUntilMs, rounds, lastStudyEnd,
+		break: pause && { start: pause.start, plannedMs: pause.plannedMs, kind: pause.kind },
+	};
 }
