@@ -6,6 +6,9 @@
 .st-page,
 .st-dialog,
 .st-status {
+	/* Secondary text is the theme's text colour, thinned. Unlike a fixed grey it stays
+	 * readable (4.5:1 or better) on both the page and the cards, in light and dark themes. */
+	--st-secondary: color-mix(in srgb, var(--foreground, CanvasText) 76%, transparent);
 	color: var(--foreground, CanvasText);
 	font-size: var(--text-base, 14px);
 	line-height: 1.5;
@@ -37,7 +40,7 @@
 .st-sub,
 .st-today {
 	margin: 0;
-	color: var(--muted-foreground, GrayText);
+	color: var(--st-secondary);
 	font-size: var(--text-sm, 12.5px);
 }
 
@@ -97,6 +100,7 @@
 /* ---- the page ---- */
 
 .st-page {
+	container: st-page / inline-size; /* the layout follows the pane, not the window */
 	display: grid;
 	gap: 24px;
 	max-width: 880px;
@@ -106,7 +110,7 @@
 
 .st-label {
 	margin: 0;
-	color: var(--muted-foreground, GrayText);
+	color: var(--st-secondary);
 	font-size: var(--text-xs, 11px);
 	font-weight: 600;
 	letter-spacing: 0.08em;
@@ -115,7 +119,7 @@
 
 .st-cards {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(168px, 100%), 1fr));
 	gap: 12px;
 	margin: 0;
 }
@@ -172,7 +176,7 @@
 	padding: 24px 16px;
 	border: 1px dashed var(--border, GrayText);
 	border-radius: var(--radius-lg, 12px);
-	color: var(--muted-foreground, GrayText);
+	color: var(--st-secondary);
 }
 
 .st-section {
@@ -181,7 +185,9 @@
 }
 
 .st-chart {
-	padding: 16px 12px 8px;
+	display: grid;
+	gap: 8px;
+	padding: 16px 12px 12px;
 	border: 1px solid var(--border, GrayText);
 	border-radius: var(--radius-lg, 12px);
 	background: var(--card, transparent);
@@ -190,13 +196,13 @@
 .st-chart-svg {
 	display: block;
 	width: 100%;
-	height: auto;
-	max-height: 240px;
+	height: 160px;
 }
 
 .st-axis {
 	stroke: var(--border, GrayText);
 	stroke-width: 1;
+	vector-effect: non-scaling-stroke;
 }
 
 .st-bar {
@@ -211,11 +217,29 @@
 	stroke: var(--lh-success, CanvasText);
 	stroke-width: 1;
 	stroke-dasharray: 4 4;
+	vector-effect: non-scaling-stroke;
 }
 
-.st-tick {
-	fill: var(--muted-foreground, GrayText);
-	font-size: 10px;
+.st-chart-days {
+	display: grid;
+	grid-template-columns: repeat(14, minmax(0, 1fr));
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.st-chart-day {
+	display: grid;
+	justify-items: center;
+	color: var(--st-secondary);
+	font-size: var(--text-xs, 11px);
+	line-height: 1.4;
+	font-variant-numeric: tabular-nums;
+}
+
+.st-chart-day-today {
+	color: var(--foreground, CanvasText);
+	font-weight: 700;
 }
 
 .st-table-box {
@@ -248,7 +272,7 @@
 
 .st-table thead th {
 	border-top: 0;
-	color: var(--muted-foreground, GrayText);
+	color: var(--st-secondary);
 	font-size: var(--text-xs, 11px);
 	font-weight: 600;
 	letter-spacing: 0.08em;
@@ -259,18 +283,56 @@
 	font-weight: 600;
 }
 
-@media (max-width: 480px) {
-	.st-page {
-		gap: 16px;
-		padding: 16px 16px 32px;
-	}
+/* ---- a narrow pane: a phone-sized window, or a small window with the sidebar open ---- */
 
+@container st-page (max-width: 520px) {
 	.st-clock {
 		font-size: 2rem;
 	}
 
-	.st-table th,
-	.st-table td {
-		padding: 8px 12px;
+	.st-chart-svg {
+		height: 120px;
+	}
+
+	/* Each day becomes two lines: day and study time, then breaks and goal.
+	 * The column headings stay available to screen readers. */
+	.st-table,
+	.st-table caption,
+	.st-table tbody {
+		display: block;
+	}
+
+	.st-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.st-table tbody tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 4px 12px;
+		padding: 12px 16px;
+		border-top: 1px solid var(--border, GrayText);
+	}
+
+	.st-table tbody th,
+	.st-table tbody td {
+		display: block;
+		padding: 0;
+		border: 0;
+		white-space: normal;
+	}
+
+	.st-table tbody td:nth-child(even) {
+		text-align: right;
+	}
+
+	.st-table tbody td:nth-child(n + 3) {
+		color: var(--st-secondary);
+		font-size: var(--text-sm, 12.5px);
 	}
 }
