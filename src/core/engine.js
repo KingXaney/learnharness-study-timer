@@ -44,15 +44,48 @@ function closeStretch(state, end) {
 	};
 }
 
+/** Restart the clock since the last break. */
+const restartBreakClock = state => (
+	state.carriedMs === 0 && state.snoozeUntilMs === null ? state : { ...state, carriedMs: 0, snoozeUntilMs: null }
+);
+
 /** Apply what the passing of time alone changes. Runs before every operation
  * and before every display. */
 export function settle(state, settings, now) {
-	const { idleMs } = durations(settings);
-	if (state.stretch && now - toMs(state.stretch.last) > idleMs) {
+	const { idleMs, shortBreakMs, longBreakMs } = durations(settings);
+	let next = state, log = [];
+	if (next.stretch && now - toMs(next.stretch.last) > idleMs) {
 		// Idle: the stretch ended at the last input. The idle tail is not counted.
-		return closeStretch(state, toMs(state.stretch.last));
+		({ state: next, log } = closeStretch(next, toMs(next.stretch.last)));
 	}
-	return unchanged(state);
+	if (!next.stretch && !next.break && next.lastStudyEnd !== null) {
+		// Time away counts as a break, but is not listed as one.
+		const away = now - toMs(next.lastStudyEnd);
+		if (away >= shortBreakMs) next = restartBreakClock(next);
+		if (away >= longBreakMs && next.rounds !== 0) next = { ...next, rounds: 0 };
+	}
+	return { state: next, log };
+}
+
+/** Study time since the last break. Expects a settled state. */
+export function sinceBreakMs(state, now) {
+	const open = state.stretch ? Math.max(0, now - toMs(state.stretch.start)) : 0;
+	return state.carriedMs + open;
+}
+
+/** Every break that comes due is one round; the last round's break is long. */
+export function nextBreakKind(state, settings) {
+	return state.rounds + 1 >= settings.roundsBeforeLong ? 'long' : 'short';
+}
+
+/** The study time since the last break at which the next reminder is due. */
+export function dueThresholdMs(state, settings) {
+	return state.snoozeUntilMs ?? durations(settings).studyMs;
+}
+
+/** Expects a settled state. */
+export function isBreakDue(state, settings, now) {
+	return settings.remindersEnabled && !state.break && sinceBreakMs(state, now) >= dueThresholdMs(state, settings);
 }
 
 /** Input was seen at `lastInput`. Opens a stretch or moves the open one forward. */
@@ -89,4 +122,62 @@ export function pause(state, settings, now) {
 export function resume(state, settings, now) {
 	const settled = settle(state, settings, now);
 	return settled.state.paused ? { state: { ...settled.state, paused: false }, log: settled.log } : settled;
+}
+
+/** One round is over: count it, and restart the clock since the last break. */
+function finishRound(state, kind) {
+	return { ...restartBreakClock(state), rounds: kind === 'long' ? 0 : state.rounds + 1 };
+}
+
+export function startBreak(state, settings, now) {
+	if (state.break) return unchanged(state);
+	const stopped = stopStretch(state, settings, now);
+	const kind = nextBreakKind(stopped.state, settings);
+	const { shortBreakMs, longBreakMs } = durations(settings);
+	const plannedMs = kind === 'long' ? longBreakMs : shortBreakMs;
+	return { state: { ...stopped.state, break: { start: toIso(now), plannedMs, kind } }, log: stopped.log };
+}
+
+/** End the running break at `end` (never before it started). */
+export function endBreak(state, settings, end) {
+	if (!state.break) return unchanged(state);
+	const { start, plannedMs, kind } = state.break;
+	const stop = Math.max(end, toMs(start));
+	return {
+		state: finishRound({ ...state, break: null }, kind),
+		log: [{ t: 'break', start, end: toIso(stop), plannedMs, kind }],
+	};
+}
+
+/** Remind again after the snooze length of further study. */
+export function snoozeBreak(state, settings, now) {
+	const settled = settle(state, settings, now);
+	const snoozeUntilMs = sinceBreakMs(settled.state, now) + durations(settings).snoozeMs;
+	return { state: { ...settled.state, snoozeUntilMs }, log: settled.log };
+}
+
+/** No break this round: the stretch is closed so that the clock can restart. */
+export function skipBreak(state, settings, now) {
+	if (state.break) return unchanged(state);
+	const stopped = stopStretch(state, settings, now);
+	const kind = nextBreakKind(stopped.state, settings);
+	return {
+		state: finishRound(stopped.state, kind),
+		log: [...stopped.log, { t: 'skip', at: toIso(now), kind }],
+	};
+}
+
+/** Backend start-up: whatever was open when the app stopped is closed where it
+ * is known to have ended. A break that is still running keeps running. */
+export function recover(state, settings, now) {
+	let next = state;
+	const log = [];
+	const apply = result => { next = result.state; log.push(...result.log); };
+	if (next.stretch) apply(closeStretch(next, toMs(next.stretch.last)));
+	if (next.break) {
+		const plannedEnd = toMs(next.break.start) + next.break.plannedMs;
+		if (now >= plannedEnd) apply(endBreak(next, settings, plannedEnd));
+	}
+	apply(settle(next, settings, now));
+	return { state: next, log };
 }

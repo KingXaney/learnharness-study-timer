@@ -56,7 +56,9 @@ test('a stretch stays open up to the idle limit', () => {
 });
 
 test('going idle closes the stretch at the last input and drops the tail', () => {
-	const { state, log } = run(activity(at(0)), activity(at(3)), state => settle(state, settings, at(8, 1)));
+	// A short break longer than the idle limit keeps the break clock out of this test.
+	const longerBreak = { ...settings, shortBreakMinutes: 10 };
+	const { state, log } = run(activity(at(0)), activity(at(3)), state => settle(state, longerBreak, at(8, 1)));
 	assert.equal(state.stretch, null);
 	assert.deepEqual(log, [{ t: 'study', start: toIso(at(0)), end: toIso(at(3)) }]);
 	assert.equal(state.carriedMs, 3 * MINUTE);
