@@ -37,3 +37,8 @@ export function formatDuration(ms) {
 	if (!hours) return `${minutes} min`;
 	return minutes ? `${hours} h ${pad(minutes)} min` : `${hours} h`;
 }
+
+/** Like `formatClock`, for time that is running out: rounded up to the second. */
+export function formatCountdown(ms) {
+	return formatClock(Math.ceil(Math.max(0, ms) / SECOND) * SECOND);
+}

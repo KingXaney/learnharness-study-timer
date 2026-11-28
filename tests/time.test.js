@@ -39,3 +39,13 @@ test('duration text uses whole minutes, rounded down', () => {
 	assert.equal(formatDuration(41 * HOUR + 5 * MINUTE + 30 * SECOND), '41 h 05 min');
 	assert.equal(formatDuration(-MINUTE), '0 min');
 });
+
+test('countdown text rounds up, so it reaches zero exactly at the end', async () => {
+	const { formatCountdown } = await import('../src/core/time.js');
+	assert.equal(formatCountdown(5 * MINUTE), '5:00');
+	assert.equal(formatCountdown(5 * MINUTE - 1), '5:00');
+	assert.equal(formatCountdown(46 * SECOND + 1), '0:47');
+	assert.equal(formatCountdown(1), '0:01');
+	assert.equal(formatCountdown(0), '0:00');
+	assert.equal(formatCountdown(-30), '0:00');
+});
