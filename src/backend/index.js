@@ -4,6 +4,7 @@
  * runs the pure engine, writes the history first and the working state second,
  * returns the new snapshot, and tells other open windows to refetch.
  */
+import { randomUUID } from 'node:crypto';
 import * as engine from '../core/engine.js';
 import { applyPatch } from '../core/settings.js';
 import { isInstant, toIso, toMs } from '../core/time.js';
@@ -13,11 +14,22 @@ const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.
 
 export function activate(ctx, { now = Date.now, open = openStore } = {}) {
 	let store = null;
+	/** Changes whenever the history grows, so a page knows when to reload it. The
+	 * boot part keeps a restarted backend from reusing an earlier value. */
+	const boot = randomUUID();
+	let appended = 0;
+
+	/** Append to the history. Always before the working state is saved. */
+	function record(target, entries) {
+		if (!entries.length) return;
+		target.append(entries);
+		appended += entries.length;
+	}
 
 	/** Save an engine result. Returns whether anything changed. */
 	function commit(target, result) {
 		const changed = result.state !== target.state || result.log.length > 0;
-		target.append(result.log); // history first: a crash must not lose counted time
+		record(target, result.log); // history first: a crash must not lose counted time
 		if (result.state !== target.state) target.saveState(result.state);
 		return changed;
 	}
@@ -33,7 +45,7 @@ export function activate(ctx, { now = Date.now, open = openStore } = {}) {
 		return store;
 	}
 
-	const snapshot = target => ({ now: toIso(now()), state: target.state, settings: target.settings });
+	const snapshot = target => ({ now: toIso(now()), state: target.state, settings: target.settings, revision: `${boot}:${appended}` });
 
 	/** Register an operation. `run` returns whether it changed anything. */
 	function operation(name, run, result = snapshot) {
@@ -77,7 +89,7 @@ export function activate(ctx, { now = Date.now, open = openStore } = {}) {
 		const next = applyPatch(target.settings, input.patch);
 		const keys = Object.keys(next).filter(key => next[key] !== target.settings[key]);
 		if (!keys.length) return false;
-		if (keys.includes('dailyGoalMinutes')) target.append([{ t: 'goal', at: toIso(now()), minutes: next.dailyGoalMinutes }]);
+		if (keys.includes('dailyGoalMinutes')) record(target, [{ t: 'goal', at: toIso(now()), minutes: next.dailyGoalMinutes }]);
 		target.saveSettings(next);
 		return true;
 	});

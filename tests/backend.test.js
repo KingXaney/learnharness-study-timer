@@ -54,8 +54,10 @@ test('activation registers the eleven operations and creates the data files', t 
 
 test('snapshot returns the server time, the state and the settings', t => {
 	const h = harness(t);
-	assert.deepEqual(h.call('snapshot'), { now: toIso(T0), state: initialState(), settings: { ...DEFAULT_SETTINGS } });
-	assert.deepEqual(h.call('snapshot', {}), h.call('snapshot'));
+	const first = h.call('snapshot');
+	assert.deepEqual(first, { now: toIso(T0), state: initialState(), settings: { ...DEFAULT_SETTINGS }, revision: first.revision });
+	assert.match(first.revision, /^[0-9a-f-]{36}:\d+$/);
+	assert.deepEqual(h.call('snapshot', {}), first);
 	assert.deepEqual(h.emitted, [], 'reading changes nothing, so nobody is notified');
 });
 
@@ -250,4 +252,25 @@ test('disabling the plugin closes an open stretch', async t => {
 	await h.dispose();
 	assert.equal(h.disk('state.json').stretch, null);
 	assert.deepEqual(h.log().at(-1), { t: 'study', start: toIso(at(0)), end: toIso(at(3, 30)) });
+});
+
+test('the revision changes exactly when the history grows', t => {
+	const h = harness(t);
+	const start = h.call('snapshot').revision;
+	h.study(0, 3);
+	assert.equal(h.call('snapshot').revision, start, 'an open stretch is not history yet');
+	h.clock = at(3, 30);
+	const stopped = h.call('stop').revision;
+	assert.notEqual(stopped, start);
+	assert.equal(h.call('snapshot').revision, stopped);
+	h.call('settings-set', { patch: { studyMinutes: 30 } });
+	assert.equal(h.call('snapshot').revision, stopped, 'a setting that is not the goal adds no history');
+	h.call('settings-set', { patch: { dailyGoalMinutes: 30 } });
+	assert.notEqual(h.call('snapshot').revision, stopped);
+});
+
+test('a restarted backend never reuses a revision', t => {
+	const first = harness(t);
+	const second = harness(t);
+	assert.notEqual(first.call('snapshot').revision, second.call('snapshot').revision);
 });
