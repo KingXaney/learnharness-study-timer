@@ -17,6 +17,16 @@ export function setAttribute(node, name, value) {
 	else if (node.getAttribute(name) !== String(value)) node.setAttribute(name, String(value));
 }
 
+/** Show or hide a node with the `hidden` attribute. */
+export function setShown(node, shown) {
+	setAttribute(node, 'hidden', shown ? null : '');
+}
+
+export function replaceChildren(node, ...children) {
+	while (node.firstChild) node.firstChild.remove();
+	node.append(...children);
+}
+
 export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** A row of host buttons that follows a wanted list: buttons are mounted, updated

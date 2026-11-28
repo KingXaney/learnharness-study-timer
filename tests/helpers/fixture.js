@@ -63,6 +63,13 @@ export function createFixture(t, { start = T0 } = {}) {
 	fixture.study = (from, to) => {
 		for (let minute = from; minute <= to; minute++) { fixture.clock = at(minute); fixture.backend('activity', { last: toIso(at(minute)), client: 'other-window' }); }
 	};
+	/** One uninterrupted stretch of `minutes` starting at `start`, recorded by another window and left open. */
+	fixture.session = (start, minutes) => {
+		for (let minute = 0; minute <= minutes; minute++) {
+			fixture.clock = start + minute * MINUTE;
+			fixture.backend('activity', { last: toIso(fixture.clock), client: 'other-window' });
+		}
+	};
 	fixture.log = () => fs.readFileSync(path.join(fixture.dataDirectory, 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
 
 	// ---- the frontend context ---------------------------------------------------------------
@@ -221,7 +228,17 @@ export function createFixture(t, { start = T0 } = {}) {
 		return button;
 	};
 	fixture.click = async (root, label) => { fixture.button(root, label).click(); await fixture.settle(); };
-	fixture.text = root => root.textContent.replace(/\s+/g, ' ').trim();
+	/** The text a reader would see: pieces joined by spaces, hidden parts left out. */
+	fixture.text = root => {
+		const pieces = [];
+		const walk = node => {
+			if (node.nodeType === 3) { const text = node.nodeValue.replace(/\s+/g, ' ').trim(); if (text) pieces.push(text); return; }
+			if (node.nodeType !== 1 || node.hasAttribute('hidden')) return;
+			for (const child of node.childNodes) walk(child);
+		};
+		walk(root);
+		return pieces.join(' ');
+	};
 	/** The plugin is disabled in this window. */
 	fixture.disable = async () => {
 		controller.abort();
