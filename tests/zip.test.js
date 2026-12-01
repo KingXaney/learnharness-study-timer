@@ -48,14 +48,25 @@ test('typed arrays are accepted as file contents', () => {
 	assert.deepEqual([...entry.data], [1, 2, 3]);
 });
 
-test('paths that are unsafe to extract are refused', () => {
-	const unsafe = [
+test('paths outside the supported set are refused', () => {
+	const unsupported = [
 		'', '/etc/passwd', '../outside.js', 'a/../b.js', 'a\\b.js', 'a//b.js', 'a/',
-		'.hidden', 'a/.git/config', 'trailing./x', 'ends-with-dot.', 'con.txt', 'a/NUL',
+		'.hidden', 'a/.git/config', '-rf', 'a/_private.js', 'trailing./x', 'ends-with-dot.', 'con.txt', 'a/NUL',
 		'café.js', 'white space.js', `${'x'.repeat(128)}.js`, Array(30).fill('abcdefgh').join('/'),
 	];
-	for (const name of unsafe) {
-		assert.throws(() => zipStored([{ name, data: bytes('x') }]), /Unsafe archive path/, JSON.stringify(name));
+	for (const name of unsupported) {
+		assert.throws(() => zipStored([{ name, data: bytes('x') }]), /Unsupported archive path/, JSON.stringify(name));
+	}
+});
+
+test('a part and a path may be exactly as long as the limits', () => {
+	const part = 'x'.repeat(127);
+	const longest = [part, 'y'.repeat(112)].join('/');
+	assert.equal(longest.length, 240);
+	assert.deepEqual(readStoredZip(zipStored([{ name: longest, data: bytes('x') }])).map(entry => entry.name), [longest]);
+
+	for (const name of [`${part}x`, `${longest}y`]) {
+		assert.throws(() => zipStored([{ name, data: bytes('x') }]), /Unsupported archive path/, `${name.length} characters`);
 	}
 });
 

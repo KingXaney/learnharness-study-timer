@@ -3,12 +3,15 @@
  * and mode, so an archive depends on nothing but the paths and bytes it holds:
  * the same files always give the same archive and the same checksum. */
 
-// One path segment: plain ASCII, no leading dot, at most 127 characters.
+// One part of a path: ASCII letters, digits, ".", "_" and "-", starting with a
+// letter or digit, at most 127 characters.
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,126}$/;
 // Names Windows keeps for devices, with or without an extension.
 const RESERVED = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i;
-const MAX_PATH = 240;
-const DOS_DATE = (2 << 5) | 1; // 1 February 1980, the date other reproducible archives use
+// A whole path, as a sanity cap: by default Windows limits a full path, with the
+// folder the archive is extracted into, to 260 characters.
+const MAX_PATH_LENGTH = 240;
+const DOS_DATE = (2 << 5) | 1; // 1 February 1980, the fixed date Gradle writes into reproducible archives too
 const DOS_TIME = 0;
 const REGULAR_FILE = 0o100644;
 const UNIX = 3, ZIP_VERSION = 20;
@@ -25,18 +28,21 @@ export function crc32(bytes) {
 	return (value ^ 0xffffffff) >>> 0;
 }
 
-function safePath(name) {
-	return typeof name === 'string' && name.length <= MAX_PATH
+/** A relative path of plain parts that every system can extract as it is. */
+function supportedPath(name) {
+	return typeof name === 'string' && name.length <= MAX_PATH_LENGTH
 		&& name.split('/').every(part => SEGMENT.test(part) && !part.endsWith('.') && !RESERVED.test(part));
 }
 
 /** @param {{ name: string, data: Uint8Array }[]} files paths use "/" and are relative
- *  @returns {Buffer} the archive */
+ *  @returns {Buffer} the archive
+ *  @throws for a path outside the supported set, for two paths that differ only in
+ *  case, and for a path that is both a file and a folder */
 export function zipStored(files) {
 	const taken = new Set(), folders = new Set();
 	const entries = files.map(({ name, data }) => {
 		if (!(data instanceof Uint8Array)) throw new TypeError(`File contents must be bytes: ${name}`);
-		if (!safePath(name)) throw new Error(`Unsafe archive path: ${JSON.stringify(name)}`);
+		if (!supportedPath(name)) throw new Error(`Unsupported archive path: ${JSON.stringify(name)}`);
 		// Some file systems ignore case, so two names that differ only in case could
 		// not both be extracted. Nor could a name that is a file here and a folder there.
 		const folded = name.toLowerCase();
