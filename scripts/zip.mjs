@@ -14,7 +14,8 @@ const MAX_PATH_LENGTH = 240;
 const DOS_DATE = (2 << 5) | 1; // 1 February 1980, the fixed date Gradle writes into reproducible archives too
 const DOS_TIME = 0;
 const REGULAR_FILE = 0o100644;
-const UNIX = 3, ZIP_VERSION = 20;
+const UNIX = 3; // the "made by" host byte for Unix, so extractors read the file mode
+const ZIP_VERSION = 20; // format version 2.0, enough for stored files
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
 	let value = index;
@@ -42,7 +43,10 @@ export function zipStored(files) {
 	const taken = new Set(), folders = new Set();
 	const entries = files.map(({ name, data }) => {
 		if (!(data instanceof Uint8Array)) throw new TypeError(`File contents must be bytes: ${name}`);
-		if (!supportedPath(name)) throw new Error(`Unsupported archive path: ${JSON.stringify(name)}`);
+		if (!supportedPath(name)) {
+			throw new Error(`Unsupported archive path: ${JSON.stringify(name)}. Use ASCII letters, digits, ".", "_" and "-", `
+				+ `start each part with a letter or digit, and keep the path within ${MAX_PATH_LENGTH} characters.`);
+		}
 		// Some file systems ignore case, so two names that differ only in case could
 		// not both be extracted. Nor could a name that is a file here and a folder there.
 		const folded = name.toLowerCase();

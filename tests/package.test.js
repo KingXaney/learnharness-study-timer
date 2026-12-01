@@ -115,8 +115,23 @@ test('plugin data inside dist is refused', async t => {
 test('a project that was not built is refused', t => {
 	const root = temporaryDirectory(t);
 	fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: manifest.version }));
-	assert.throws(() => packagePlugin({ root }), /dist/);
+	assert.throws(() => packagePlugin({ root }), /Missing package path.*dist/);
 	noArchive(root);
+});
+
+test('a built file name the archive cannot hold is refused with what to use instead', async t => {
+	const root = await builtProject(t);
+	fs.writeFileSync(path.join(root, 'dist', 'white space.txt'), 'x');
+	assert.throws(() => packagePlugin({ root }), /Unsupported archive path: "study-timer\/dist\/white space\.txt".*letters, digits/);
+	noArchive(root);
+});
+
+test('packaging leaves dist/ as it was', async t => {
+	const root = await builtProject(t);
+	const snapshot = () => builtFiles(root).sort().map(name => [name, fs.readFileSync(path.join(root, name)).toString('base64')]);
+	const before = snapshot();
+	packagePlugin({ root });
+	assert.deepEqual(snapshot(), before);
 });
 
 test('no working folder is left behind, whether packaging works or not', async t => {
