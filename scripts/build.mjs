@@ -20,14 +20,17 @@ export async function build({ root = projectRoot, out = path.join(root, 'dist') 
 	}
 	await rm(out, { recursive: true, force: true });
 	await mkdir(out, { recursive: true });
+	// esbuild names each module in a comment, relative to its working directory.
+	// Pin that to the project so the bundles never carry a path of this machine.
+	const shared = { absWorkingDir: root, bundle: true, logLevel: 'silent' };
 	await Promise.all([
 		bundle({
-			entryPoints: [path.join(root, 'src/frontend/main.js')], outfile: path.join(out, 'main.js'),
-			bundle: true, format: 'esm', platform: 'browser', target: 'es2022', logLevel: 'silent',
+			...shared, entryPoints: [path.join(root, 'src/frontend/main.js')], outfile: path.join(out, 'main.js'),
+			format: 'esm', platform: 'browser', target: 'es2022',
 		}),
 		bundle({
-			entryPoints: [path.join(root, 'src/backend/index.js')], outfile: path.join(out, 'backend.cjs'),
-			bundle: true, format: 'cjs', platform: 'node', target: 'node22', logLevel: 'silent',
+			...shared, entryPoints: [path.join(root, 'src/backend/index.js')], outfile: path.join(out, 'backend.cjs'),
+			format: 'cjs', platform: 'node', target: 'node22',
 		}),
 		...['manifest.json', 'LICENSE', 'README.md'].map(file => copyFile(path.join(root, file), path.join(out, file))),
 		copyFile(path.join(root, 'src/styles.css'), path.join(out, 'styles.css')),

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -32,6 +33,28 @@ test('build writes a complete package', async t => {
 	const source = fs.readFileSync(path.join(out, 'main.js'), 'utf8');
 	const frontend = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 	assert.equal(typeof frontend.activate, 'function', 'frontend exports activate');
+});
+
+test('build output does not depend on the folder it is started from', async t => {
+	const directory = temporaryDirectory(t);
+	const here = path.join(directory, 'here', 'dist');
+	const elsewhere = path.join(directory, 'elsewhere', 'dist');
+	await build({ out: here });
+	// esbuild does not follow a later process.chdir(), so the second build runs
+	// in a process of its own that starts in the other folder.
+	const script = `import { build } from ${JSON.stringify(new URL('../scripts/build.mjs', import.meta.url).href)};`
+		+ ` await build({ out: ${JSON.stringify(elsewhere)} });`;
+	const run = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { cwd: directory, encoding: 'utf8' });
+	assert.equal(run.status, 0, run.stderr);
+
+	for (const file of ['main.js', 'backend.cjs']) {
+		assert.ok(
+			fs.readFileSync(path.join(here, file)).equals(fs.readFileSync(path.join(elsewhere, file))),
+			`${file} is the same when the build starts in another folder`,
+		);
+	}
+	// Module comments name files inside the project, never a path on this machine.
+	assert.match(fs.readFileSync(path.join(elsewhere, 'backend.cjs'), 'utf8'), /^\/\/ src\/backend\/index\.js$/m);
 });
 
 test('build replaces stale output', async t => {
