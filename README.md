@@ -26,6 +26,9 @@ Put the built files into `<plugins-directory>/study-timer/dist/`, so that
 `<plugins-directory>/study-timer/dist/manifest.json` exists. The folder must be named
 `study-timer`.
 
+A release archive, `study-timer-<version>.zip`, unpacks to exactly this layout. If you
+have one, extract it into `<plugins-directory>`.
+
 ### From source
 
 You need Node.js 22 or newer.
@@ -226,6 +229,7 @@ the app counts as a break you chose yourself.
 npm ci
 npm test         # all tests, with Node's built-in test runner
 npm run build    # writes dist/
+npm run package  # builds, then writes release/study-timer-<version>.zip
 ```
 
 | Path | Content |
@@ -240,6 +244,15 @@ The plugin uses only the documented plugin API of LearnHarness and standard brow
 APIs (focus and input events, Web Audio). It imports no app code.
 `scripts/install-plugin-local.mjs` is the local-install helper from the LearnHarness
 repository, copied unchanged.
+
+### Release archive
+
+`npm run package` writes the archive for a release and prints its size and SHA-256.
+The archive holds the built files under `study-timer/dist/`: what the local-install
+helper would put into a plugins directory, and nothing else. `scripts/zip.mjs` writes
+it with Node's built-ins. The files are stored uncompressed, sorted by path, with one
+fixed date, so the archive depends only on the built files. The version comes from
+`manifest.json`, and packaging stops if `package.json` names a different one.
 
 ## Licence
 
