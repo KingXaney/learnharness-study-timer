@@ -33,14 +33,20 @@ function safePath(name) {
 /** @param {{ name: string, data: Uint8Array }[]} files paths use "/" and are relative
  *  @returns {Buffer} the archive */
 export function zipStored(files) {
-	const taken = new Set();
+	const taken = new Set(), folders = new Set();
 	const entries = files.map(({ name, data }) => {
 		if (!(data instanceof Uint8Array)) throw new TypeError(`File contents must be bytes: ${name}`);
 		if (!safePath(name)) throw new Error(`Unsafe archive path: ${JSON.stringify(name)}`);
-		// Some file systems ignore case, so these two could not both be extracted.
+		// Some file systems ignore case, so two names that differ only in case could
+		// not both be extracted. Nor could a name that is a file here and a folder there.
 		const folded = name.toLowerCase();
 		if (taken.has(folded)) throw new Error(`Duplicate archive path: ${name}`);
+		const parents = [];
+		for (let end = folded.indexOf('/'); end !== -1; end = folded.indexOf('/', end + 1)) parents.push(folded.slice(0, end));
+		const both = folders.has(folded) ? folded : parents.find(parent => taken.has(parent));
+		if (both !== undefined) throw new Error(`Archive path is both a file and a folder: ${both}`);
 		taken.add(folded);
+		for (const parent of parents) folders.add(parent);
 		return { name: Buffer.from(name, 'latin1'), data: Buffer.from(data.buffer, data.byteOffset, data.byteLength) };
 	}).sort((a, b) => Buffer.compare(a.name, b.name));
 

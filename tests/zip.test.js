@@ -66,6 +66,18 @@ test('two paths that differ only in case are refused', () => {
 	);
 });
 
+test('a path that is both a file and a folder is refused', () => {
+	// The last two pairs clash only where the file system ignores case.
+	for (const names of [['p/a', 'p/a/b.js'], ['p/a/b.js', 'p/a'], ['p/A', 'p/a/b.js'], ['p/a/b/c.js', 'P']]) {
+		assert.throws(
+			() => zipStored(names.map(name => ({ name, data: bytes('x') }))),
+			/both a file and a folder/, names.join(' and '),
+		);
+	}
+	// A folder shared by two files is fine.
+	assert.equal(readStoredZip(zipStored([{ name: 'p/a/b.js', data: bytes('x') }, { name: 'p/a/c.js', data: bytes('y') }])).length, 2);
+});
+
 test('file contents must be bytes', () => {
 	assert.throws(() => zipStored([{ name: 'a.txt', data: 'text' }]), TypeError);
 });
