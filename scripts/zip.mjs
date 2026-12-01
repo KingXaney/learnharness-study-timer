@@ -44,11 +44,11 @@ export function zipStored(files) {
 		return { name: Buffer.from(name, 'latin1'), data: Buffer.from(data.buffer, data.byteOffset, data.byteLength) };
 	}).sort((a, b) => Buffer.compare(a.name, b.name));
 
+	// The plain format counts files in 16 bits and bytes in 32. The writes below
+	// throw a RangeError for a number that does not fit; nothing here comes near.
 	const body = [], directory = [];
 	let offset = 0;
 	for (const { name, data } of entries) {
-		// The plain format counts in 16 and 32 bits. Nothing here comes near that.
-		if (entries.length > 0xffff || data.length > 0xffffffff || offset > 0xffffffff) throw new Error('Too large for a plain ZIP archive');
 		const checksum = crc32(data);
 		const header = Buffer.alloc(30);
 		header.writeUInt32LE(0x04034b50, 0);
