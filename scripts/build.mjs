@@ -22,7 +22,8 @@ export async function build({ root = projectRoot, out = path.join(root, 'dist') 
 	await mkdir(out, { recursive: true });
 	// esbuild names each module in a comment, relative to its working directory.
 	// Pin that to the project so the bundles never carry a path of this machine.
-	const shared = { absWorkingDir: root, bundle: true, logLevel: 'silent' };
+	// esbuild accepts only an absolute working directory.
+	const shared = { absWorkingDir: path.resolve(root), bundle: true, logLevel: 'silent' };
 	await Promise.all([
 		bundle({
 			...shared, entryPoints: [path.join(root, 'src/frontend/main.js')], outfile: path.join(out, 'main.js'),

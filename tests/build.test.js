@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { build } from '../scripts/build.mjs';
 
 const require = createRequire(import.meta.url);
@@ -55,6 +56,21 @@ test('build output does not depend on the folder it is started from', async t =>
 	}
 	// Module comments name files inside the project, never a path on this machine.
 	assert.match(fs.readFileSync(path.join(elsewhere, 'backend.cjs'), 'utf8'), /^\/\/ src\/backend\/index\.js$/m);
+});
+
+test('a relative project folder gives the same build', async t => {
+	const directory = temporaryDirectory(t);
+	const root = fileURLToPath(new URL('..', import.meta.url));
+	const fromAbsolute = path.join(directory, 'absolute', 'dist');
+	const fromRelative = path.join(directory, 'relative', 'dist');
+	await build({ root, out: fromAbsolute });
+	await build({ root: path.relative(process.cwd(), root) || '.', out: fromRelative });
+
+	const files = fs.readdirSync(fromAbsolute).sort();
+	assert.deepEqual(fs.readdirSync(fromRelative).sort(), files);
+	for (const file of files) {
+		assert.ok(fs.readFileSync(path.join(fromAbsolute, file)).equals(fs.readFileSync(path.join(fromRelative, file))), `${file} is the same`);
+	}
 });
 
 test('build replaces stale output', async t => {
