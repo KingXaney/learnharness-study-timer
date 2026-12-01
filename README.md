@@ -27,7 +27,9 @@ Put the built files into `<plugins-directory>/study-timer/dist/`, so that
 `study-timer`.
 
 A release archive, `study-timer-<version>.zip`, unpacks to exactly this layout. If you
-have one, extract it into `<plugins-directory>`.
+have one, extract it into `<plugins-directory>`. To upgrade, delete the old
+`study-timer/dist/` folder first, so no file from the old version stays behind. Leave
+`study-timer/data/` alone: it holds your history.
 
 ### From source
 
