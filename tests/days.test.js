@@ -176,3 +176,88 @@ test('entries are cleaned before they are counted', () => {
 	assert.deepEqual(cleaned, [goal(local(11, 27, 7), 45), skipped(local(11, 27, 8)), longer, taken(local(11, 27, 10))]);
 	assert.equal(summary([longer, good]).today.studyMs, 45 * MINUTE, 'a duplicate start is counted once');
 });
+
+const A = 'chat_mb2k1x9q_1a2b3c4d', B = 'chat_mb2k2z00_9f8e7d6c';
+/** A stretch counted in a session, or outside sessions when `session` is null. */
+const counted = (start, end, session) => ({ ...study(start, end), session });
+const rangeTotal = range => range.sessions.reduce((total, session) => total + session.ms, 0) + range.outsideMs + range.unrecordedMs;
+const NOTHING = { sessions: [], outsideMs: 0, unrecordedMs: 0 };
+
+test('time by session covers today, the last seven days and all time', () => {
+	const result = summary([
+		study(local(10, 1, 9), local(10, 1, 11)),                  // 2 h long ago, written by 0.1.0
+		counted(local(11, 20, 9), local(11, 20, 10), A),           // 1 h in A, eight days back counting today
+		counted(local(11, 21, 9), local(11, 21, 9, 30), A),        // 30 min in A, the seventh day
+		counted(local(11, 25, 9), local(11, 25, 9, 20), B),        // 20 min in B
+		counted(local(11, 26, 9), local(11, 26, 9, 5), null),      // 5 min outside sessions
+		counted(local(11, 27, 9), local(11, 27, 9, 45), A),        // 45 min in A today
+		counted(local(11, 27, 14), local(11, 27, 14, 27), B),      // 27 min in B today
+		counted(local(11, 27, 15), local(11, 27, 15, 3), null),    // 3 min outside sessions today
+		study(local(11, 27, 16), local(11, 27, 16, 10)),           // 10 min not recorded today
+	]);
+	assert.deepEqual(result.bySession.today, { sessions: [{ id: A, ms: 45 * MINUTE }, { id: B, ms: 27 * MINUTE }], outsideMs: 3 * MINUTE, unrecordedMs: 10 * MINUTE });
+	assert.deepEqual(result.bySession.last7, { sessions: [{ id: A, ms: 75 * MINUTE }, { id: B, ms: 47 * MINUTE }], outsideMs: 8 * MINUTE, unrecordedMs: 10 * MINUTE });
+	assert.deepEqual(result.bySession.all, { sessions: [{ id: A, ms: 135 * MINUTE }, { id: B, ms: 47 * MINUTE }], outsideMs: 8 * MINUTE, unrecordedMs: 130 * MINUTE });
+});
+
+test('every range adds up to the total of that range, to the millisecond', () => {
+	const result = summary([
+		study(local(9, 3, 9) + 1, local(9, 3, 10) + 778),
+		counted(local(11, 21, 23, 50) + 137, local(11, 22, 0, 9) + 911, A), // across midnight, on the edge of the seven days
+		counted(local(11, 24, 8) + 5, local(11, 24, 8, 17) + 3, B),
+		counted(local(11, 26, 23, 59) + 999, local(11, 27, 0, 0) + 1, null), // two milliseconds across midnight
+		counted(local(11, 27, 9) + 13, local(11, 27, 9, 45) + 7, A),
+		counted(local(11, 27, 9, 45) + 7, local(11, 27, 9, 46) + 600, B),
+		study(local(11, 27, 12) + 501, local(11, 27, 12, 4) + 2),
+	]);
+	assert.equal(rangeTotal(result.bySession.today), result.today.studyMs);
+	assert.equal(rangeTotal(result.bySession.last7), result.last7Ms);
+	assert.equal(rangeTotal(result.bySession.all), result.allTimeMs);
+	assert.ok(result.today.studyMs % MINUTE !== 0, 'the numbers are not round');
+});
+
+test('a stretch across local midnight stays with its session on both days', () => {
+	const result = summary([counted(local(11, 26, 23, 40), local(11, 27, 0, 25), A)]);
+	assert.deepEqual(result.bySession.today, { ...NOTHING, sessions: [{ id: A, ms: 25 * MINUTE }] });
+	assert.deepEqual(result.bySession.all, { ...NOTHING, sessions: [{ id: A, ms: 45 * MINUTE }] });
+});
+
+test('with nothing recorded every range is empty', () => {
+	assert.deepEqual(summary([]).bySession, { today: NOTHING, last7: NOTHING, all: NOTHING });
+});
+
+test('entries written by 0.1.0 all count as not recorded', () => {
+	const result = summary([study(local(11, 26, 9), local(11, 26, 10)), study(local(11, 27, 9), local(11, 27, 9, 30))]);
+	assert.deepEqual(result.bySession.today, { ...NOTHING, unrecordedMs: 30 * MINUTE });
+	assert.deepEqual(result.bySession.all, { ...NOTHING, unrecordedMs: 90 * MINUTE });
+});
+
+test('a session that cannot be read counts as not recorded, and its time still counts', () => {
+	const damaged = [12, '', 'a.b', {}, [A], true].map((session, index) => counted(local(11, 27, 9 + index), local(11, 27, 9 + index, 10), session));
+	const result = summary(damaged);
+	assert.equal(result.today.studyMs, 60 * MINUTE);
+	assert.deepEqual(result.bySession.today, { ...NOTHING, unrecordedMs: 60 * MINUTE });
+});
+
+test('sessions come longest first, and equal times in the order of their ids', () => {
+	const result = summary([
+		counted(local(11, 27, 9), local(11, 27, 9, 10), 'chat_c'),
+		counted(local(11, 27, 10), local(11, 27, 10, 10), 'chat_a'),
+		counted(local(11, 27, 11), local(11, 27, 11, 30), 'chat_b'),
+	]);
+	assert.deepEqual(result.bySession.today.sessions.map(session => session.id), ['chat_b', 'chat_a', 'chat_c']);
+});
+
+test('an id that looks like a built-in name is an id like any other', () => {
+	const result = summary([
+		counted(local(11, 27, 9), local(11, 27, 9, 10), '__proto__'),
+		counted(local(11, 27, 10), local(11, 27, 10, 20), 'constructor'),
+	]);
+	assert.deepEqual(result.bySession.today, { ...NOTHING, sessions: [{ id: 'constructor', ms: 20 * MINUTE }, { id: '__proto__', ms: 10 * MINUTE }] });
+});
+
+test('of two entries with one start only the longer one is counted for its session', () => {
+	// What a crash in the middle of a move leaves behind.
+	const result = summary([counted(local(11, 27, 9), local(11, 27, 9, 30), A), counted(local(11, 27, 9), local(11, 27, 9, 25), A)]);
+	assert.deepEqual(result.bySession.today, { ...NOTHING, sessions: [{ id: A, ms: 30 * MINUTE }] });
+});

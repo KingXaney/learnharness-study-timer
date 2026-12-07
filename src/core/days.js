@@ -1,5 +1,6 @@
 /** Per-day summaries from the history. Stored instants are UTC; a day is the local
  * calendar day of whoever is looking, so the split happens here, at display time. */
+import { storedSession } from './place.js';
 import { MINUTE, isInstant, toMs } from './time.js';
 
 const pad = value => String(value).padStart(2, '0');
@@ -64,10 +65,14 @@ export function normalizeEntries(entries) {
 	return kept.sort((a, b) => a.time - b.time).map(slot => slot.entry);
 }
 
-/** Totals, streak, the 14-day series and the table rows, for the moment `now`. */
+/** Totals, streak, the 14-day series, the table rows and the time by session, for
+ * the moment `now`. */
 export function summarize(entries, { now, goalMinutes, calendar = localCalendar }) {
 	const clean = normalizeEntries(entries);
 	const studyMs = new Map(), breaks = new Map(), goals = [];
+	/** Study time per place and day. A place is a session id, null for outside
+	 * sessions, or undefined where nothing was recorded. */
+	const places = new Map();
 	const add = (map, dayStart, amount) => map.set(dayStart, (map.get(dayStart) ?? 0) + amount);
 	const count = (dayStart, field) => {
 		const day = breaks.get(dayStart) ?? { taken: 0, skipped: 0 };
@@ -78,11 +83,15 @@ export function summarize(entries, { now, goalMinutes, calendar = localCalendar 
 	for (const entry of clean) {
 		if (entry.t === 'study') {
 			const start = toMs(entry.start), end = toMs(entry.end);
+			const place = storedSession(entry);
+			if (!places.has(place)) places.set(place, new Map());
 			let dayStart = calendar.startOfDay(start);
 			for (;;) {
 				const nextDay = calendar.addDays(dayStart, 1);
 				if (nextDay <= dayStart) break; // a calendar that does not advance must not loop
-				add(studyMs, dayStart, Math.min(end, nextDay) - Math.max(start, dayStart));
+				const amount = Math.min(end, nextDay) - Math.max(start, dayStart);
+				add(studyMs, dayStart, amount);
+				add(places.get(place), dayStart, amount); // the same amounts: a range by place adds up to its total
 				if (end <= nextDay) break;
 				dayStart = nextDay;
 			}
@@ -114,6 +123,18 @@ export function summarize(entries, { now, goalMinutes, calendar = localCalendar 
 	for (let day = todayRow.goalMet ? today : calendar.addDays(today, -1); describe(day).goalMet; day = calendar.addDays(day, -1)) streakDays++;
 
 	const lastDays = count => Array.from({ length: count }, (_, index) => calendar.addDays(today, index - (count - 1)));
+	/** Time by place on the given days, or on every day when `days` is null. */
+	const byPlace = days => {
+		const range = { sessions: [], outsideMs: 0, unrecordedMs: 0 };
+		for (const [place, perDay] of places) {
+			const ms = (days ?? [...perDay.keys()]).reduce((sum, day) => sum + (perDay.get(day) ?? 0), 0);
+			if (place === undefined) range.unrecordedMs = ms;
+			else if (place === null) range.outsideMs = ms;
+			else if (ms > 0) range.sessions.push({ id: place, ms });
+		}
+		range.sessions.sort((a, b) => b.ms - a.ms || (a.id < b.id ? -1 : 1)); // longest first, then by id
+		return range;
+	};
 	return {
 		today: todayRow,
 		last7Ms: lastDays(7).reduce((sum, day) => sum + (studyMs.get(day) ?? 0), 0),
@@ -121,5 +142,6 @@ export function summarize(entries, { now, goalMinutes, calendar = localCalendar 
 		streakDays,
 		chart: lastDays(14).map(describe),
 		days: [...studyMs.keys()].filter(day => studyMs.get(day) > 0).sort((a, b) => b - a).map(describe),
+		bySession: { today: byPlace([today]), last7: byPlace(lastDays(7)), all: byPlace(null) },
 	};
 }

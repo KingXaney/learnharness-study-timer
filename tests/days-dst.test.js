@@ -53,3 +53,15 @@ test('Kolkata: a zone with a half-hour offset splits at its own midnight', () =>
 	assert.deepEqual(rows(result), { '2026-11-27': 25 * MINUTE, '2026-11-26': 20 * MINUTE });
 	assert.equal(result.today.key, '2026-11-27');
 });
+
+test('New York: time by session adds up on the 23-hour and on the 25-hour day', () => {
+	process.env.TZ = 'America/New_York';
+	const session = 'chat_mb2k1x9q_1a2b3c4d';
+	for (const [start, end] of [[utc(2026, 2, 8, 5), utc(2026, 2, 9, 4)], [utc(2026, 10, 1, 4), utc(2026, 10, 2, 5)]]) {
+		// One stretch from an hour before the day to an hour after it, all in one session.
+		const result = summarize([{ ...study(start - HOUR, end + HOUR), session }], { now: end + 2 * HOUR, goalMinutes: 60 });
+		assert.deepEqual(result.bySession.today, { sessions: [{ id: session, ms: HOUR }], outsideMs: 0, unrecordedMs: 0 });
+		assert.deepEqual(result.bySession.all, { sessions: [{ id: session, ms: end - start + 2 * HOUR }], outsideMs: 0, unrecordedMs: 0 });
+		assert.equal(result.bySession.last7.sessions[0].ms, result.last7Ms);
+	}
+});
