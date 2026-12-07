@@ -14,6 +14,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 	idleMinutes: 5,
 	soundEnabled: true,
 	dailyGoalMinutes: 60,
+	/** Note which session is open while time is counted. Only its id is stored. */
+	timePerSession: true,
 });
 
 export const SETTING_RANGES = Object.freeze({
@@ -36,6 +38,7 @@ export const SETTING_LABELS = Object.freeze({
 	idleMinutes: 'Idle limit',
 	soundEnabled: 'Sound',
 	dailyGoalMinutes: 'Daily goal',
+	timePerSession: 'Time per session',
 });
 
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);

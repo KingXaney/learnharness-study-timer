@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_SETTINGS, SETTING_RANGES, applyPatch, durations, readSettings, validatePatch } from '../src/core/settings.js';
+import { DEFAULT_SETTINGS, SETTINGS_VERSION, SETTING_LABELS, SETTING_RANGES, applyPatch, durations, readSettings, validatePatch } from '../src/core/settings.js';
 import { MINUTE } from '../src/core/time.js';
 
 test('defaults match the agreed rhythm', () => {
 	assert.deepEqual({ ...DEFAULT_SETTINGS }, {
 		remindersEnabled: true, studyMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15,
 		roundsBeforeLong: 4, snoozeMinutes: 5, idleMinutes: 5, soundEnabled: true, dailyGoalMinutes: 60,
+		timePerSession: true,
 	});
 	assert.ok(Object.isFrozen(DEFAULT_SETTINGS));
 });
@@ -61,4 +62,23 @@ test('durations are in milliseconds', () => {
 		studyMs: 25 * MINUTE, shortBreakMs: 5 * MINUTE, longBreakMs: 15 * MINUTE,
 		snoozeMs: 5 * MINUTE, idleMs: 5 * MINUTE, goalMs: 60 * MINUTE,
 	});
+});
+
+test('time per session is a switch, on unless it was switched off', () => {
+	assert.equal(DEFAULT_SETTINGS.timePerSession, true);
+	assert.equal(SETTING_LABELS.timePerSession, 'Time per session');
+	assert.deepEqual(validatePatch({ timePerSession: false }), { timePerSession: false });
+	assert.throws(() => validatePatch({ timePerSession: 'no' }), /Time per session must be on or off/);
+	assert.throws(() => validatePatch({ timePerSession: 0 }), /Time per session must be on or off/);
+	assert.equal(readSettings({ version: 1, timePerSession: false }).timePerSession, false, 'a saved choice is kept');
+});
+
+test('settings saved by version 0.1.0 read as before, with time per session on', () => {
+	const from010 = {
+		version: 1, remindersEnabled: false, studyMinutes: 50, shortBreakMinutes: 10, longBreakMinutes: 30,
+		roundsBeforeLong: 3, snoozeMinutes: 10, idleMinutes: 2, soundEnabled: false, dailyGoalMinutes: 0,
+	};
+	const { version, ...saved } = from010;
+	assert.deepEqual(readSettings(from010), { ...saved, timePerSession: true });
+	assert.equal(SETTINGS_VERSION, 1, 'the file version does not change, so 0.1.0 can still read the file');
 });
