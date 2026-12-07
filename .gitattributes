@@ -1,0 +1,5 @@
+# Check every text file out with LF line endings, whatever the machine's Git settings
+# say. The release archive holds LICENSE, README.md, manifest.json and styles.css as
+# they are on disk, so a checkout with CRLF would give another checksum for the same
+# commit.
+* text=auto eol=lf
