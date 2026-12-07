@@ -17,10 +17,30 @@ Requires LearnHarness 0.7.0 or newer.
 
 Plugins are trusted local code. Install only code you trust.
 
-Open **Settings → Community plugins** in LearnHarness and copy the plugins directory
-shown there. It is called `<plugins-directory>` below.
+### From the community catalog
 
-### From a built copy
+LearnHarness 0.8.0 and newer list Study Timer in their community catalog.
+
+1. Open **Settings → Community plugins**. If it says that community plugins are off,
+   press **Exit restricted mode**.
+2. Press **Browse community plugins**, open **Study Timer** and install it.
+3. Under **Installed plugins**, switch **Study Timer** on.
+
+The catalog checks the download against the checksum it has on record and installs
+the plugin switched off. To update, switch Study Timer off, install the update from the
+catalog, then restart LearnHarness before switching it on again.
+
+The catalog only installs into a `study-timer` folder it created itself. If you
+installed Study Timer by hand, keep updating it by hand.
+
+### By hand
+
+You need the plugins directory, called `<plugins-directory>` below. In LearnHarness
+0.7.0, **Settings → Community plugins** shows its path. In 0.8.0 and newer, exit
+restricted mode there; then the folder button next to **Installed plugins** opens it in
+the desktop app, or find `plugins/` inside your LearnHarness data folder.
+
+#### From a built copy
 
 Put the built files into `<plugins-directory>/study-timer/dist/`, so that
 `<plugins-directory>/study-timer/dist/manifest.json` exists. The folder must be named
@@ -31,7 +51,7 @@ have one, extract it into `<plugins-directory>`. To upgrade, delete the old
 `study-timer/dist/` folder first, so no file from the old version stays behind. Leave
 `study-timer/data/` alone: it holds your history.
 
-### From source
+#### From source
 
 You need Node.js 22 or newer.
 
@@ -49,11 +69,18 @@ recorded data next to it is left alone.
 You can also clone straight into `<plugins-directory>/study-timer` and run
 `npm ci && npm run build` there.
 
-### Enable it
+#### Enable it
 
 Back in **Settings → Community plugins**, press Refresh and switch **Study Timer** on.
 New plugins start switched off. After updating a plugin that is already switched on,
 restart LearnHarness.
+
+### Restricted mode
+
+LearnHarness 0.8.0 and newer start in restricted mode, where no community plugin runs. This
+also applies to plugins you installed and switched on before updating LearnHarness.
+Exiting restricted mode in **Settings → Community plugins** resumes them, and your
+history is kept either way.
 
 ## Using it
 
