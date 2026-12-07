@@ -1,6 +1,6 @@
 {
   "name": "learnharness-study-timer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Study Timer, a community plugin for LearnHarness: study time tracking, break reminders and daily totals.",

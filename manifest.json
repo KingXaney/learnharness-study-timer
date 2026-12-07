@@ -2,7 +2,7 @@
   "apiVersion": 1,
   "id": "study-timer",
   "name": "Study Timer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "0.7.0",
   "description": "Counts your study time while you are active in the app, reminds you to take breaks, and keeps daily totals. Makes no model calls.",
   "author": "KingXaney",
