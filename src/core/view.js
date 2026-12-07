@@ -1,5 +1,6 @@
 /** What to show for a working state at a given moment. Pure, like the engine. */
 import { dueThresholdMs, isBreakDue, nextBreakKind, settle, sinceBreakMs } from './engine.js';
+import { sessionKey } from './place.js';
 import { durations } from './settings.js';
 import { MINUTE, toIso, toMs } from './time.js';
 
@@ -53,8 +54,10 @@ export function deriveView(state, settings, now) {
 		breakKind: settled.break?.kind ?? null,
 		breakPlannedMs: settled.break?.plannedMs ?? null,
 		breakRemainingMs,
-		/** The open stretch so far, for today's running total. */
-		liveStretch: settled.stretch ? { start: toMs(settled.stretch.start), end: Math.max(now, toMs(settled.stretch.start)) } : null,
+		/** The open stretch so far, for today's running total, with its session when one is recorded. */
+		liveStretch: settled.stretch
+			? { start: toMs(settled.stretch.start), end: Math.max(now, toMs(settled.stretch.start)), ...sessionKey(settled.stretch.session) }
+			: null,
 		/** History entries this settle produced that the backend may not have saved yet. */
 		pendingLog,
 		label: label(phase, since, breakRemainingMs),

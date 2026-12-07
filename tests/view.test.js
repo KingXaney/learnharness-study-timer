@@ -140,3 +140,28 @@ test('input the page has seen but not yet reported keeps the stretch alive', () 
 test('the label used before any state is known', () => {
 	assert.equal(DEFAULT_LABEL, 'Study Timer');
 });
+
+const SESSION = 'chat_mb2k1x9q_1a2b3c4d';
+/** Input once a minute from `from` to `to`, seen in the place `session`. */
+function studiedIn(session, from, to) {
+	let state = initialState();
+	for (let minute = from; minute <= to; minute++) state = recordActivity(state, settings, at(minute), at(minute), session).state;
+	return state;
+}
+
+test('the running stretch is shown with the session it is counted in', () => {
+	assert.deepEqual(deriveView(studiedIn(SESSION, 0, 3), settings, at(3, 30)).liveStretch, { start: at(0), end: at(3, 30), session: SESSION });
+	assert.deepEqual(deriveView(studiedIn(null, 0, 1), settings, at(1)).liveStretch, { start: at(0), end: at(1), session: null });
+	assert.deepEqual(Object.keys(deriveView(studied(0, 2), settings, at(2)).liveStretch), ['start', 'end'], 'not recorded: the shape is as before');
+});
+
+test('a stretch that has just gone idle is handed on with its session', () => {
+	const view = deriveView(studiedIn(SESSION, 0, 2), settings, at(20));
+	assert.equal(view.liveStretch, null);
+	assert.deepEqual(view.pendingLog, [{ t: 'study', start: toIso(at(0)), end: toIso(at(2)), session: SESSION }]);
+});
+
+test('input this page has seen keeps the stretch in its session', () => {
+	const kept = withLocalInput(studiedIn(SESSION, 0, 3), at(4));
+	assert.deepEqual(kept.stretch, { start: toIso(at(0)), last: toIso(at(4)), session: SESSION });
+});
