@@ -1,7 +1,9 @@
-/** The Study Timer page: the live block, then totals, the 14-day chart and the days. */
+/** The Study Timer page: the live block, then totals, the 14-day chart, the time by
+ * session and the days. */
 import { MINUTE, formatDuration } from '../core/time.js';
 import { createChart } from './chart.js';
 import { element, plural, replaceChildren, setAttribute, setShown, setText } from './dom.js';
+import { createSessionsSection } from './sessions-section.js';
 import { mountStatus } from './status.js';
 
 const EMPTY = 'No study time recorded yet. Study Timer counts by itself while this window is in focus and you are active.';
@@ -50,7 +52,8 @@ export function mountPage({ ctx, client, doc, container, signal, locale }) {
 	const tableBox = element(doc, 'div', 'st-table-box');
 	tableBox.append(table);
 	daysSection.append(tableBox);
-	root.append(statusSlot, cards, empty, chartSection, daysSection);
+	const sessions = createSessionsSection({ ctx, doc, signal, locale });
+	root.append(statusSlot, cards, empty, chartSection, sessions.root, daysSection);
 	container.append(root);
 
 	function card(name, label) {
@@ -78,6 +81,14 @@ export function mountPage({ ctx, client, doc, container, signal, locale }) {
 	const chart = createChart({ doc, container: chartBox, formats });
 	let rowsDrawn = null;
 
+	/** Session titles are read from the app only for a list that shows them: while
+	 * this page is open and the learner has time per session switched on. */
+	let releaseNames = null;
+	function wantNames(wanted) {
+		if (wanted && !releaseNames) releaseNames = client.wantHistory({ names: true });
+		else if (!wanted && releaseNames) { releaseNames(); releaseNames = null; }
+	}
+
 	function renderRows(days) {
 		const rows = days.map(day => [day.key, formats.day(day.dayStart), formatDuration(day.studyMs), breaksText(day), goalText(day)]);
 		const signature = JSON.stringify(rows);
@@ -96,9 +107,15 @@ export function mountPage({ ctx, client, doc, container, signal, locale }) {
 	function render() {
 		const summary = client.status === 'error' ? null : client.summary();
 		const hasDays = Boolean(summary) && summary.days.length > 0;
+		const perSession = client.snapshot?.settings.timePerSession === true;
+		wantNames(perSession);
+		// By session waits for the titles, so that it never shows a list without them.
+		const hasSessions = hasDays && perSession && client.sessions !== undefined;
 		setShown(cards, Boolean(summary));
 		setShown(empty, Boolean(summary) && !hasDays);
 		setShown(chartSection, hasDays);
+		setShown(sessions.root, hasSessions);
+		if (!hasSessions) sessions.clear(); // a hidden list keeps no titles
 		setShown(daysSection, hasDays);
 		if (!summary) return;
 
@@ -119,9 +136,10 @@ export function mountPage({ ctx, client, doc, container, signal, locale }) {
 			chart(summary.chart, goalMinutes);
 			renderRows(summary.days);
 		}
+		if (hasSessions) sessions.render({ bySession: summary.bySession, sessions: client.sessions });
 	}
 
 	const unsubscribe = client.subscribe(render);
 	render();
-	signal.addEventListener('abort', unsubscribe, { once: true });
+	signal.addEventListener('abort', () => { unsubscribe(); wantNames(false); }, { once: true });
 }
