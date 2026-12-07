@@ -6,6 +6,7 @@
  */
 process.env.TZ = 'America/New_York'; // page tests show local days; keep them the same everywhere
 
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,8 +34,17 @@ export function createFixture(t, { start = T0 } = {}) {
 		calls: [],
 		/** Set to a function returning an Error to make matching bridge calls fail. */
 		fail: null,
-		/** Set to a promise to hold bridge calls until it resolves. */
+		/** Set to a promise to hold bridge calls until it resolves, or to a function
+		 * `(operation, input)` that returns such a promise for the calls to hold. */
 		gate: null,
+		/** The address of this window, as `ctx.app.pathname()` gives it. A function is
+		 * called on every read, so it can fail. */
+		pathname: '/',
+		/** The app's session list, as the backend reads it. A function is called on
+		 * every read, so it can fail. */
+		sessions: [],
+		/** How often the backend read the session list, and how often a session itself. */
+		listReads: 0, transcriptReads: 0,
 		actions: new Map(), placements: new Map(), views: new Map(),
 		/** `register` / `unregister` events for actions, in order. */
 		actionLog: [],
@@ -52,33 +62,53 @@ export function createFixture(t, { start = T0 } = {}) {
 	fixture.input = (type = 'keydown') => fixture.win.dispatchEvent(new Event(type));
 
 	// ---- the real backend behind the bridge -------------------------------------------
-	const handlers = new Map(), backendCleanups = [], notificationListeners = new Set();
+	const handlers = new Map(), backendCleanups = [], notificationListeners = new Set(), backendAppListeners = new Set();
+	// The plugin stores session ids and reads titles, and never opens a session: every page test checks that.
+	t.after(() => assert.equal(fixture.transcriptReads, 0, 'the plugin never reads a session'));
 	activateBackend({
 		manifest: { id: 'study-timer' }, directory: path.join(parent, 'dist'), dataDirectory: fixture.dataDirectory,
 		signal: new AbortController().signal,
 		cleanup(dispose) { backendCleanups.push(dispose); },
 		handle(name, handler) { handlers.set(name, handler); return () => handlers.delete(name); },
 		events: {
-			on: () => () => {},
+			on(listener) { backendAppListeners.add(listener); return () => backendAppListeners.delete(listener); },
 			emit(topic, data) {
 				const event = { pluginId: 'study-timer', topic, data: clone(data) };
 				queueMicrotask(() => { for (const listener of [...notificationListeners]) listener(event); });
 			},
 		},
+		learning: {
+			listSessions() {
+				fixture.listReads++;
+				return clone(typeof fixture.sessions === 'function' ? fixture.sessions() : fixture.sessions);
+			},
+			getSession() {
+				fixture.transcriptReads++;
+				throw new Error('The plugin must not read a session.');
+			},
+		},
 	}, { now: fixture.now });
 	/** Call a backend operation directly, as another window would. */
 	fixture.backend = (operation, input) => clone(handlers.get(operation)(clone(input)));
+	/** What another window adds to a call to say where it is: a session id, or null
+	 * for a page that is not a session. Left out, the call is one of the 0.1.0 page. */
+	const from = session => (session === undefined ? {} : { session });
 	/** Input once a minute from `from` to `to`, reported by another window. */
-	fixture.study = (from, to) => {
-		for (let minute = from; minute <= to; minute++) { fixture.clock = at(minute); fixture.backend('activity', { last: toIso(at(minute)), client: 'other-window' }); }
-	};
-	/** One uninterrupted stretch of `minutes` starting at `start`, recorded by another window and left open. */
-	fixture.session = (start, minutes) => {
-		for (let minute = 0; minute <= minutes; minute++) {
-			fixture.clock = start + minute * MINUTE;
-			fixture.backend('activity', { last: toIso(fixture.clock), client: 'other-window' });
+	fixture.study = (first, last, session) => {
+		for (let minute = first; minute <= last; minute++) {
+			fixture.clock = at(minute);
+			fixture.backend('activity', { last: toIso(at(minute)), client: 'other-window', ...from(session) });
 		}
 	};
+	/** One uninterrupted stretch of `minutes` starting at `start`, recorded by another window and left open. */
+	fixture.session = (start, minutes, session) => {
+		for (let minute = 0; minute <= minutes; minute++) {
+			fixture.clock = start + minute * MINUTE;
+			fixture.backend('activity', { last: toIso(fixture.clock), client: 'other-window', ...from(session) });
+		}
+	};
+	/** An event of the app, as the host hands it to the plugin's backend. */
+	fixture.appEvent = event => { for (const listener of [...backendAppListeners]) listener(clone(event)); };
 	fixture.log = () => fs.readFileSync(path.join(fixture.dataDirectory, 'log.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
 
 	// ---- the frontend context ---------------------------------------------------------------
@@ -204,7 +234,8 @@ export function createFixture(t, { start = T0 } = {}) {
 		},
 		async call(operation, input) {
 			fixture.calls.push({ operation, input: clone(input) });
-			if (fixture.gate) await fixture.gate;
+			const hold = typeof fixture.gate === 'function' ? fixture.gate(operation, input) : fixture.gate;
+			if (hold) await hold;
 			const failure = fixture.fail?.(operation, input);
 			if (failure) throw failure;
 			const handler = handlers.get(operation);
@@ -215,7 +246,7 @@ export function createFixture(t, { start = T0 } = {}) {
 		onResync: subscribe(resyncListeners),
 		onAppEvent: subscribe(appEventListeners),
 		app: {
-			pathname: () => '/',
+			pathname: () => (typeof fixture.pathname === 'function' ? fixture.pathname() : fixture.pathname),
 			openSession(id) { fixture.navigations.push({ session: id }); },
 			openHome() { fixture.navigations.push({ home: true }); },
 			openView(id) { fixture.navigations.push({ view: id }); },
@@ -230,9 +261,14 @@ export function createFixture(t, { start = T0 } = {}) {
 	fixture.operations = () => fixture.calls.map(call => call.operation);
 	fixture.openDialogs = () => fixture.dialogs.filter(dialog => dialog.open);
 	fixture.dialog = () => fixture.openDialogs().at(-1) ?? null;
-	fixture.buttons = root => [...root.querySelectorAll('button')].map(button => button.textContent);
+	/** The buttons a reader can press: those inside a hidden part are left out, as in `text`. */
+	const pressable = root => [...root.querySelectorAll('button')].filter(button => {
+		for (let node = button; node && node !== root.parentNode; node = node.parentNode) if (node.hasAttribute?.('hidden')) return false;
+		return true;
+	});
+	fixture.buttons = root => pressable(root).map(button => button.textContent);
 	fixture.button = (root, label) => {
-		const button = [...root.querySelectorAll('button')].find(candidate => candidate.textContent === label);
+		const button = pressable(root).find(candidate => candidate.textContent === label);
 		if (!button) throw new Error(`No button "${label}" among: ${fixture.buttons(root).join(' | ') || '(none)'}`);
 		return button;
 	};

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MINUTE, toIso } from '../src/core/time.js';
+import { MINUTE, SECOND, toIso } from '../src/core/time.js';
 import { createClient } from '../src/frontend/client.js';
 import { at, createFixture } from './helpers/fixture.js';
 
@@ -22,7 +22,7 @@ test('the client starts out loading and becomes ready with a view', async t => {
 	assert.equal(client.status, 'ready');
 	assert.equal(client.view.phase, 'idle');
 	assert.equal(client.view.label, 'Study 0m');
-	assert.deepEqual(fixture.calls, [{ operation: 'snapshot', input: { client: 'this-window' } }]);
+	assert.deepEqual(fixture.calls, [{ operation: 'snapshot', input: { session: null, client: 'this-window' } }]);
 	assert.deepEqual(published, ['Study 0m']);
 });
 
@@ -31,7 +31,7 @@ test('operations send instants, update the view and tell subscribers', async t =
 	await client.refresh();
 	fixture.clock = at(1);
 	await client.activity(at(0, 58));
-	assert.deepEqual(fixture.calls.at(-1), { operation: 'activity', input: { last: toIso(at(0, 58)), client: 'this-window' } });
+	assert.deepEqual(fixture.calls.at(-1), { operation: 'activity', input: { last: toIso(at(0, 58)), session: null, client: 'this-window' } });
 	assert.equal(client.view.phase, 'studying');
 
 	await client.pause();
@@ -39,7 +39,7 @@ test('operations send instants, update the view and tell subscribers', async t =
 	await client.resume();
 	assert.equal(client.view.phase, 'studying');
 	await client.stop(null);
-	assert.deepEqual(fixture.calls.at(-1), { operation: 'stop', input: { client: 'this-window' } });
+	assert.deepEqual(fixture.calls.at(-1), { operation: 'stop', input: { session: null, client: 'this-window' } });
 	assert.equal(client.view.phase, 'idle');
 
 	await client.startBreak();
@@ -200,4 +200,218 @@ test('a subscriber removed during a round is not called in that round', async t 
 	removeSecond = client.subscribe(() => calls.push('second'));
 	await client.refresh();
 	assert.deepEqual(calls, ['first']);
+});
+
+// ─── Time per session ────────────────────────────────────────────────────────
+
+const A = 'chat_mb2k1x9q_1a2b3c4d', B = 'chat_mb2k2z00_9f8e7d6c';
+/** One item of the app's session list. */
+const listed = (id, title, kind = 'teach') => ({ id, title, kind, messageCount: 3, busy: false, compacting: false });
+const NOTHING = { sessions: [], outsideMs: 0, unrecordedMs: 0 };
+
+test('the place of a window is the session its address shows', t => {
+	const { fixture, client } = setup(t);
+	assert.equal(client.place(), null, 'the home page');
+	fixture.pathname = `/chat/${A}`;
+	assert.equal(client.place(), A, 'read again on every call: the app changes pages without loading the plugin again');
+	for (const pathname of ['/chat/new', '/settings', '/plugins/study-timer/history']) {
+		fixture.pathname = pathname;
+		assert.equal(client.place(), null, pathname);
+	}
+});
+
+test('an address that cannot be read is outside sessions', t => {
+	const { fixture, client } = setup(t);
+	fixture.pathname = () => { throw new Error('No address in this window.'); };
+	assert.equal(client.place(), null);
+	fixture.pathname = () => undefined;
+	assert.equal(client.place(), null);
+});
+
+test('every call says where the window is', async t => {
+	const { fixture, client } = setup(t);
+	fixture.pathname = `/chat/${A}`;
+	await client.refresh();
+	fixture.clock = at(1);
+	await client.activity(at(1));
+	await client.pause();
+	await client.resume();
+	await client.startBreak();
+	await client.endBreak();
+	await client.snooze();
+	await client.skip();
+	await client.saveSettings({ studyMinutes: 30 });
+	await client.stop(at(1));
+	client.wantHistory();
+	await fixture.settle();
+	assert.deepEqual(fixture.operations(), ['snapshot', 'activity', 'pause', 'resume', 'break-start', 'break-end', 'break-snooze', 'break-skip', 'settings-set', 'stop', 'history']);
+	for (const call of fixture.calls) assert.equal(call.input.session, A, call.operation);
+
+	fixture.pathname = '/';
+	await client.refresh();
+	assert.equal(fixture.calls.at(-1).input.session, null);
+});
+
+test('a call carries the place the window was in when the call was made', async t => {
+	const { fixture, client } = setup(t);
+	await client.refresh();
+	let release;
+	fixture.gate = new Promise(resolve => { release = resolve; });
+	fixture.pathname = `/chat/${A}`;
+	fixture.clock = at(1);
+	const first = client.activity(at(1)); // held at the bridge
+	const second = client.activity(at(1)); // waits for its turn
+	fixture.pathname = `/chat/${B}`; // the learner moves on before the second call leaves
+	fixture.gate = null;
+	release();
+	await Promise.all([first, second]);
+	assert.deepEqual(fixture.calls.slice(1).map(call => call.input.session), [A, A]);
+});
+
+test('titles are asked for only while a list wants them, in the same call as the history', async t => {
+	const { fixture, client } = setup(t);
+	fixture.sessions = [listed(A, 'Linear algebra: eigenvalues'), listed(B, 'Practice: integrals', 'practice')];
+	fixture.study(0, 3, A);
+	fixture.clock = at(4);
+	fixture.backend('stop', { client: 'other-window' });
+	await client.refresh();
+
+	const plain = client.wantHistory();
+	await fixture.settle();
+	assert.equal(fixture.calls.at(-1).operation, 'history');
+	assert.equal(Object.hasOwn(fixture.calls.at(-1).input, 'names'), false);
+	assert.equal(client.sessions, undefined, 'nobody asked for titles');
+	assert.equal(fixture.listReads, 0);
+
+	const named = client.wantHistory({ names: true });
+	await fixture.settle();
+	assert.equal(fixture.calls.at(-1).operation, 'history');
+	assert.equal(fixture.calls.at(-1).input.names, true);
+	assert.deepEqual(client.sessions, { [A]: { title: 'Linear algebra: eigenvalues', kind: 'teach' } });
+	assert.equal(client.history.filter(entry => entry.t === 'study').length, 1, 'the same answer holds the history');
+	assert.equal(fixture.listReads, 1);
+
+	const asked = fixture.calls.length;
+	client.tick();
+	await fixture.settle();
+	assert.equal(fixture.calls.length, asked, 'nothing is asked again while nothing changed');
+
+	named(); // the list is gone
+	named(); // releasing twice counts once
+	assert.equal(client.sessions, undefined, 'titles are not kept when no list shows them');
+	fixture.clock = at(5);
+	await client.activity(at(5));
+	fixture.clock = at(6);
+	await client.stop(null);
+	await fixture.settle();
+	assert.equal(fixture.calls.at(-1).operation, 'history');
+	assert.equal(Object.hasOwn(fixture.calls.at(-1).input, 'names'), false, 'the history alone is read again');
+	assert.equal(fixture.listReads, 1);
+	plain();
+});
+
+test('a rename and a deletion in the app are followed while a list wants titles', async t => {
+	const { fixture, client } = setup(t);
+	fixture.ctx.onNotification(event => client.handleNotification(event));
+	fixture.sessions = [listed(A, 'Linear algebra')];
+	fixture.study(0, 3, A);
+	await client.refresh();
+	client.wantHistory({ names: true });
+	await fixture.settle();
+	assert.deepEqual(client.sessions, { [A]: { title: 'Linear algebra', kind: 'teach' } }, 'the session of the running stretch');
+
+	fixture.sessions = [listed(A, 'Eigenvalues and eigenvectors')];
+	fixture.appEvent({ type: 'chats-changed' });
+	await fixture.settle();
+	assert.deepEqual(client.sessions, { [A]: { title: 'Eigenvalues and eigenvectors', kind: 'teach' } });
+
+	fixture.sessions = [];
+	fixture.appEvent({ type: 'chats-changed' });
+	await fixture.settle();
+	assert.deepEqual(client.sessions, {});
+
+	const asked = fixture.calls.length;
+	fixture.appEvent({ type: 'turn-settled', chatId: A });
+	await fixture.settle();
+	assert.equal(fixture.calls.length, asked, 'another event of the app asks nothing');
+});
+
+test('titles that cannot be read are null, once, and the history is still there', async t => {
+	const { fixture, client } = setup(t);
+	fixture.study(0, 3, A);
+	fixture.sessions = () => { throw new Error('EACCES: permission denied'); };
+	await client.refresh();
+	client.wantHistory({ names: true });
+	await fixture.settle();
+	assert.equal(client.sessions, null);
+	assert.equal(client.status, 'ready');
+	assert.equal(client.summary().today.studyMs, 3 * MINUTE);
+	assert.equal(fixture.operations().filter(operation => operation === 'history').length, 1, 'not asked over and over');
+});
+
+test('with the setting off a request for titles gets none and is not repeated', async t => {
+	const { fixture, client } = setup(t);
+	fixture.sessions = [listed(A, 'Linear algebra')];
+	fixture.backend('settings-set', { patch: { timePerSession: false } });
+	await client.refresh();
+	client.wantHistory({ names: true });
+	await fixture.settle();
+	client.tick();
+	await fixture.settle();
+	assert.equal(client.sessions, null);
+	assert.equal(fixture.operations().filter(operation => operation === 'history').length, 1);
+	assert.equal(fixture.listReads, 0);
+});
+
+test('the summary counts the running stretch, and one that has just gone idle, under its session', async t => {
+	const { fixture, client } = setup(t);
+	fixture.pathname = `/chat/${A}`;
+	await client.refresh();
+	client.wantHistory();
+	await fixture.settle();
+	assert.deepEqual(client.summary().bySession.today, NOTHING);
+
+	fixture.clock = at(0);
+	await client.activity(at(0));
+	fixture.clock = at(3);
+	await client.activity(at(3));
+	fixture.clock = at(4);
+	client.tick();
+	assert.deepEqual(client.summary().bySession.today, { ...NOTHING, sessions: [{ id: A, ms: 4 * MINUTE }] });
+	assert.equal(client.summary().today.studyMs, 4 * MINUTE);
+
+	fixture.clock = at(12); // idle since 3:00; the backend has not been asked since
+	client.tick();
+	assert.deepEqual(client.summary().bySession.today, { ...NOTHING, sessions: [{ id: A, ms: 3 * MINUTE }] });
+});
+
+test('after a move the totals stay whole while the history is read again', async t => {
+	const { fixture, client } = setup(t);
+	fixture.pathname = `/chat/${A}`;
+	await client.refresh();
+	client.wantHistory();
+	await fixture.settle();
+	fixture.clock = at(0);
+	await client.activity(at(0));
+	fixture.clock = at(5);
+	await client.activity(at(5));
+
+	let release;
+	fixture.gate = operation => (operation === 'history' ? new Promise(resolve => { release = resolve; }) : null);
+	fixture.pathname = '/'; // the learner goes to the home page
+	fixture.clock = at(6);
+	await client.activity(at(6)); // the backend ends the stretch in A and starts one outside sessions
+	await fixture.settle();
+	assert.equal(client.snapshot.state.stretch.session, null);
+	assert.equal(fixture.operations().at(-1), 'history', 'the history is asked for and has not arrived');
+	assert.equal(client.history.filter(entry => entry.t === 'study').length, 0);
+	fixture.clock = at(6, 1);
+	client.tick();
+	assert.equal(client.summary().today.studyMs, 6 * MINUTE + SECOND, 'the six minutes in A are not missing in between');
+
+	fixture.gate = null;
+	release();
+	await fixture.settle();
+	assert.equal(client.summary().today.studyMs, 6 * MINUTE + SECOND);
+	assert.deepEqual(client.summary().bySession.today, { sessions: [{ id: A, ms: 6 * MINUTE }], outsideMs: SECOND, unrecordedMs: 0 });
 });
