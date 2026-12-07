@@ -7,6 +7,7 @@
  * Closing a dialog with the X or Escape means: Snooze for the reminder, End break
  * for the countdown, and just close for the panel.
  */
+import { sessionLine } from '../core/session-rows.js';
 import { formatCountdown, formatDuration } from '../core/time.js';
 import { createButtonRow, element, setAttribute, setText } from './dom.js';
 import { mountStatus } from './status.js';
@@ -59,13 +60,22 @@ export function createDialogs({ ctx, client, doc }) {
 		render();
 	}
 
+	/** The panel's line for the session this window shows: its time today and in all.
+	 * No line on a page that is not a session, or with time per session switched off.
+	 * It needs the numbers only, so the panel never asks for session titles. */
+	function sessionDetail(summary) {
+		if (!summary || !client.snapshot.settings.timePerSession) return null;
+		const session = client.place();
+		return session === null ? null : sessionLine(summary.bySession, session);
+	}
+
 	const contents = {
 		panel(container, signal) {
 			const root = element(doc, 'div', 'st-dialog st-panel');
 			const body = element(doc, 'div', 'st-panel-body'), links = element(doc, 'div', 'st-actions st-links');
 			root.append(part('h2', 'st-heading', 'heading', 'Study Timer'), body, links);
 			container.append(root);
-			mountStatus({ ctx, client, doc, container: body, signal });
+			mountStatus({ ctx, client, doc, container: body, signal, detail: sessionDetail });
 			ctx.ui.mountButton(links, {
 				label: 'Open history', variant: 'ghost',
 				onClick() { panelWanted = false; sync(); ctx.app.openView(HISTORY_VIEW); },

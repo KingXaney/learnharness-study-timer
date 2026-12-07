@@ -1,5 +1,6 @@
 /** The live block shared by the quick panel and the page: the clock, one line that
- * says what is going on, today's numbers and the two controls. */
+ * says what is going on, today's numbers and the two controls. Whoever mounts it may
+ * add one more line under today's numbers (`detail`). */
 import { MINUTE, formatClock, formatCountdown, formatDuration } from '../core/time.js';
 import { createButtonRow, element, plural, setAttribute, setText } from './dom.js';
 
@@ -26,7 +27,9 @@ export function todayLine(summary) {
 	return parts.join(' · ');
 }
 
-export function mountStatus({ ctx, client, doc, container, signal }) {
+/** @param detail optional: gets the summary (null while it loads) and returns the
+ *   text of one more line under today's numbers, or null for no line */
+export function mountStatus({ ctx, client, doc, container, signal, detail = null }) {
 	const root = element(doc, 'section', 'st-status');
 	root.setAttribute('aria-label', 'Study timer');
 	const part = (tag, className, name, text) => {
@@ -40,12 +43,20 @@ export function mountStatus({ ctx, client, doc, container, signal }) {
 	const caption = part('p', 'st-caption', 'caption', 'since your last break');
 	const line = part('p', 'st-line', 'line', '');
 	const today = part('p', 'st-today', 'today', '');
+	const extra = detail ? part('p', 'st-today', 'detail', '') : null;
 	const actions = element(doc, 'div', 'st-actions');
-	root.append(clock, caption, line, today, actions);
+	root.append(clock, caption, line, today, ...(extra ? [extra] : []), actions);
 	container.append(root);
 
 	const buttons = createButtonRow({ ctx, doc, container: actions, signal });
 	const releaseHistory = client.wantHistory();
+
+	/** The line of whoever mounted the block: hidden while it has nothing to say. */
+	function setExtra(text) {
+		if (!extra) return;
+		setAttribute(extra, 'hidden', text === null ? '' : null);
+		setText(extra, text ?? '');
+	}
 
 	function render() {
 		const { status, view } = client;
@@ -55,6 +66,7 @@ export function mountStatus({ ctx, client, doc, container, signal }) {
 			setAttribute(line, 'role', 'alert');
 			setText(line, `${client.error} Your records were not changed.`);
 			setText(today, '');
+			setExtra(null);
 			buttons([{ key: 'retry', label: 'Retry', variant: 'outline', onClick: () => client.refresh() }]);
 			return;
 		}
@@ -62,12 +74,15 @@ export function mountStatus({ ctx, client, doc, container, signal }) {
 		if (!view) {
 			setText(line, 'Loading…');
 			setText(today, '');
+			setExtra(null);
 			buttons([]);
 			return;
 		}
 		setAttribute(root, 'data-phase', view.phase);
 		setText(line, lineFor(view));
-		setText(today, todayLine(client.summary()));
+		const summary = client.summary();
+		setText(today, todayLine(summary));
+		setExtra(detail?.(summary) ?? null);
 		const onBreak = view.phase === 'onBreak' || view.phase === 'breakOver';
 		const paused = client.snapshot.state.paused;
 		buttons([

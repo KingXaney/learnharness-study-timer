@@ -227,3 +227,106 @@ test('dispose closes what is open and reacts to nothing more', async t => {
 	await fixture.settle();
 	assert.equal(fixture.calls.length, calls, 'closing by dispose is not a snooze');
 });
+
+// ─── The line for the session a window shows ─────────────────────────────────
+
+const A = 'chat_mb2k1x9q_1a2b3c4d', B = 'chat_mb2k2z00_9f8e7d6c';
+const DAY = 24 * 60;
+/** The panel's line for this session, or null when the panel does not show one. */
+const sessionLine = fixture => {
+	const line = fixture.dialog().container.querySelector('[data-part="detail"]');
+	return line && !line.hasAttribute('hidden') ? line.textContent : null;
+};
+/** Two days ago 52 minutes in session A; today 12 minutes in A so far, still running. */
+function studiedInA(fixture) {
+	fixture.session(at(-2 * DAY), 52, A);
+	fixture.backend('stop', {});
+	fixture.study(0, 12, A);
+}
+
+test('on a session page the panel has a line for this session: today and in all', async t => {
+	const { fixture, dialogs, part } = await setup(t, { prepare: studiedInA });
+	fixture.pathname = `/chat/${A}`;
+	dialogs.openPanel();
+	await fixture.settle();
+	assert.equal(sessionLine(fixture), 'This session: 12 min today · 1 h 04 min in all');
+	assert.equal(part('today'), 'Today 12 min of 1 h · 0 breaks · Streak 0 days', 'under the line for today');
+	const parts = [...fixture.dialog().container.querySelector('.st-status').children].map(node => node.getAttribute('data-part'));
+	assert.deepEqual(parts.slice(0, 5), ['clock', 'caption', 'line', 'today', 'detail']);
+});
+
+test('the line grows while studying in the session', async t => {
+	const { fixture, dialogs, pass } = await setup(t, { prepare: studiedInA });
+	fixture.pathname = `/chat/${A}`;
+	dialogs.openPanel();
+	await fixture.settle();
+	pass(MINUTE);
+	assert.equal(sessionLine(fixture), 'This session: 13 min today · 1 h 05 min in all');
+});
+
+test('a session without time yet says so, and one studied on earlier days only says that', async t => {
+	const { fixture, client, dialogs } = await setup(t, {
+		prepare(fixture) {
+			fixture.session(at(-2 * DAY), 52, A);
+			fixture.backend('stop', {});
+			fixture.clock = at(0);
+		},
+	});
+	fixture.pathname = `/chat/${B}`;
+	dialogs.openPanel();
+	await fixture.settle();
+	assert.equal(sessionLine(fixture), 'This session: no time yet');
+	fixture.pathname = `/chat/${A}`;
+	client.tick();
+	assert.equal(sessionLine(fixture), 'This session: no time today · 52 min in all', 'the line follows the address');
+});
+
+test('on a page that is not a session the panel has no such line', async t => {
+	const { fixture, client, dialogs } = await setup(t, { prepare: studiedInA });
+	for (const pathname of ['/', '/chat/new', '/settings', '/plugins/study-timer/history']) {
+		fixture.pathname = pathname;
+		dialogs.openPanel();
+		await fixture.settle();
+		client.tick();
+		assert.equal(sessionLine(fixture), null, pathname);
+	}
+});
+
+test('with time per session switched off the panel has no such line', async t => {
+	const { fixture, dialogs } = await setup(t, {
+		prepare(fixture) {
+			studiedInA(fixture);
+			fixture.backend('settings-set', { patch: { timePerSession: false } });
+		},
+	});
+	fixture.pathname = `/chat/${A}`;
+	dialogs.openPanel();
+	await fixture.settle();
+	assert.equal(sessionLine(fixture), null);
+});
+
+test('the panel never asks the app for session titles', async t => {
+	const { fixture, dialogs, pass } = await setup(t, { prepare: studiedInA });
+	fixture.sessions = [{ id: A, title: 'Linear algebra', kind: 'teach' }];
+	fixture.pathname = `/chat/${A}`;
+	dialogs.openPanel();
+	await fixture.settle();
+	pass(MINUTE);
+	await fixture.settle();
+	assert.ok(fixture.operations().includes('history'), 'it reads the history for its numbers');
+	assert.ok(fixture.calls.every(call => call.input.names !== true));
+	assert.equal(fixture.listReads, 0);
+	assert.doesNotMatch(fixture.dialog().container.outerHTML, /Linear algebra|chat_/, 'neither a title nor an id is in the panel');
+});
+
+test('the reminder and the countdown have no line for a session', async t => {
+	const { fixture, client, pass } = await setup(t, { prepare: fixture => fixture.study(0, 25, A) });
+	fixture.pathname = `/chat/${A}`;
+	pass(SECOND);
+	assert.equal(fixture.dialog().title, 'Time for a break');
+	assert.equal(fixture.dialog().container.querySelector('[data-part="detail"]'), null);
+	await client.startBreak();
+	await fixture.settle();
+	assert.equal(fixture.dialog().title, 'On a break');
+	assert.equal(fixture.dialog().container.querySelector('[data-part="detail"]'), null);
+});
