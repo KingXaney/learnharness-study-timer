@@ -6,6 +6,7 @@
  * clock, touches a file or mutates its input, so the backend and the page can
  * both run it and always agree.
  */
+import { sessionKey, storedSession } from './place.js';
 import { durations } from './settings.js';
 import { isInstant, toIso, toMs } from './time.js';
 
@@ -14,7 +15,8 @@ export const STATE_VERSION = 1;
 export function initialState() {
 	return {
 		version: STATE_VERSION,
-		/** The open study stretch: `start` and the latest reported input, `last`. */
+		/** The open study stretch: `start`, the latest reported input, `last`, and the
+		 * `session` it is counted in (see place.js; the key is left out when not recorded). */
 		stretch: null,
 		/** Paused by the learner. */
 		paused: false,
@@ -33,11 +35,14 @@ export function initialState() {
 
 const unchanged = state => ({ state, log: [] });
 
+/** A new stretch that begins with input at `at`, counted in `session`. */
+const openStretch = (at, session) => ({ start: toIso(at), last: toIso(at), ...sessionKey(session) });
+
 /** Close the open stretch at `end`. A stretch of no length leaves no entry. */
 function closeStretch(state, end) {
 	const start = toMs(state.stretch.start);
 	const stop = Math.max(end, start);
-	const log = stop > start ? [{ t: 'study', start: toIso(start), end: toIso(stop) }] : [];
+	const log = stop > start ? [{ t: 'study', start: toIso(start), end: toIso(stop), ...sessionKey(state.stretch.session) }] : [];
 	return {
 		state: { ...state, stretch: null, carriedMs: state.carriedMs + (stop - start), lastStudyEnd: toIso(stop) },
 		log,
@@ -88,22 +93,31 @@ export function isBreakDue(state, settings, now) {
 	return settings.remindersEnabled && !state.break && sinceBreakMs(state, now) >= dueThresholdMs(state, settings);
 }
 
-/** Input was seen at `lastInput`. Opens a stretch or moves the open one forward. */
-export function recordActivity(state, settings, now, lastInput) {
+/** Input was seen at `lastInput`, in the place `session` (see place.js). Opens a
+ * stretch or moves the open one forward. Input from another place than the open
+ * stretch's is a move: the stretch ends at that input and the next one starts
+ * there, at the same instant, so nothing else about the state changes. */
+export function recordActivity(state, settings, now, lastInput, session) {
 	const at = Math.min(lastInput, now);
 	const before = settle(state, settings, at);
 	let next = before.state;
+	const log = [...before.log];
 	if (!next.paused && !next.break) {
 		if (!next.stretch) {
 			// A ping that describes input from before the last stretch ended is stale.
 			const stale = next.lastStudyEnd !== null && at < toMs(next.lastStudyEnd);
-			if (!stale) next = { ...next, stretch: { start: toIso(at), last: toIso(at) } };
+			if (!stale) next = { ...next, stretch: openStretch(at, session) };
+		} else if (at >= toMs(next.stretch.last) && next.stretch.session !== session) {
+			// Input older than what the stretch already has never moves time to another place.
+			const closed = closeStretch(next, at);
+			log.push(...closed.log);
+			next = { ...closed.state, stretch: openStretch(at, session) };
 		} else if (at > toMs(next.stretch.last)) {
 			next = { ...next, stretch: { ...next.stretch, last: toIso(at) } };
 		}
 	}
 	const after = settle(next, settings, now);
-	return { state: after.state, log: [...before.log, ...after.log] };
+	return { state: after.state, log: [...log, ...after.log] };
 }
 
 /** The window lost focus or was hidden: the stretch ends now. */
@@ -186,7 +200,8 @@ const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.
 const isDuration = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /** Read a saved working state. A value that does not fit is an error, never a
- * silent reset; keys this version does not know are dropped. */
+ * silent reset; keys this version does not know are dropped. The one exception is
+ * the stretch's session: its time is good even when the session cannot be read. */
 export function readState(saved) {
 	const fail = what => { throw new Error(`The saved timer state is not valid: ${what}.`); };
 	if (!isRecord(saved)) fail('not an object');
@@ -202,7 +217,7 @@ export function readState(saved) {
 		&& (pause.kind === 'short' || pause.kind === 'long'))) fail('break');
 	return {
 		version: STATE_VERSION,
-		stretch: stretch && { start: stretch.start, last: stretch.last },
+		stretch: stretch && { start: stretch.start, last: stretch.last, ...sessionKey(storedSession(stretch)) },
 		paused, carriedMs, snoozeUntilMs, rounds, lastStudyEnd,
 		break: pause && { start: pause.start, plannedMs: pause.plannedMs, kind: pause.kind },
 	};
