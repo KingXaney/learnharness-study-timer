@@ -10,6 +10,8 @@ every day. It makes no model calls and sends nothing over the network.
   Every fourth break is a long one. Take it, snooze it or skip it.
 - **Daily totals.** Today, the last 7 days and all time, a 14-day chart, a daily goal
   and a streak.
+- **Time per session.** How much of that time went into each teaching or practice
+  session (version 0.2.0 and newer).
 
 Requires LearnHarness 0.7.0 or newer.
 
@@ -97,8 +99,9 @@ practice sessions. Its label follows what is going on:
 
 Click the button for the quick panel: the clock to the second, the time until the
 next break, today's total, **Pause**, **Take a break now** and **Open history**.
-**Open history** leads to the plugin's page with the totals, the chart and one row
-per day.
+Opened on a session's page, the panel has one more line, **This session**, with that
+session's time today and in all. **Open history** leads to the plugin's page with the
+totals, the chart, the time by session and one row per day.
 
 When a break is due, a dialog opens:
 
@@ -129,6 +132,32 @@ A short chime plays when a break comes due and when a break ends.
   if today already reached it, and yesterday otherwise. Each day is judged against the
   goal that was set at the end of that day.
 
+### Time per session
+
+- Time is credited to the session whose page is open while it is counted. Time on any
+  other page (home, settings, the plugin's own page, the page where a new session is
+  started) is counted as **outside sessions**.
+- When you move to another session or page, the running stretch ends at your last input
+  and the next one starts there for the new place. The window looks at where it is once
+  a second, so up to about a second can go to the place you just left.
+- A move changes nothing else. The clock since your last break, the reminder, the round
+  count and every total are the same as without it.
+
+The plugin's page lists the time **By session** for **Today**, **Last 7 days** or
+**All time**: the session's title, **Teaching** or **Practice**, and the time, longest
+first. With more than 20 sessions, **Show all** shows the rest. Up to three more rows
+follow when they have time in the range:
+
+| Row | Time that |
+| --- | --- |
+| Outside sessions | was counted on a page that is not a session |
+| Deleted sessions | belongs to sessions that no longer exist, all of them together |
+| Not recorded | has no session: counted before version 0.2.0, or while **Time per session** was off |
+
+The rows of a range add up to the total of that range. Every time is shown in whole
+minutes, rounded down, so the minutes you see in the rows can come to a little less
+than the total the page shows.
+
 ## Settings
 
 The plugin has its own page in Settings.
@@ -144,8 +173,14 @@ The plugin has its own page in Settings.
 | Idle limit | 5 min | 1 to 60 |
 | Sound | on | on or off |
 | Daily goal | 60 min | 0 to 1440 (0 turns the goal and the streak off) |
+| Time per session | on | on or off |
 
 With break reminders off, time is still counted and **Take a break now** still works.
+
+With time per session off, the plugin does not note which session is open. The
+**By session** list and the **This session** line are hidden, and new time is stored
+without a session. What was recorded before stays in the history and shows again when
+you switch it back on.
 
 ## Your data
 
@@ -159,6 +194,12 @@ Everything is stored on your computer, in `<plugins-directory>/study-timer/data/
 
 All times are stored in UTC. No time zone is stored; days are worked out in your local
 time when you look at them.
+
+With **Time per session** on, a study stretch also carries the id of the session it was
+counted in, for example `chat_mb2k1x9q_1a2b3c4d`, or a mark for outside sessions. The id
+is all that is stored about a session. Titles and kinds are read from the app's session
+list at the moment the **By session** list is shown and are never written to these
+files. The plugin never reads a conversation.
 
 Switching the plugin off or updating it does not delete data. To reset only the working
 state, delete `state.json` while LearnHarness is closed; the history stays. If a file
@@ -182,6 +223,22 @@ error and does not overwrite anything.
 - With two windows open, both show the same state and time is counted once; both play
   the chime.
 - One LearnHarness server at a time should use a data directory.
+- The session is taken from the address of the page. If a later LearnHarness version
+  changes that address, time is counted as before, but all of it goes to outside
+  sessions.
+- With two windows on different sessions, time goes to the session of the window you
+  are working in.
+- When you open another session by loading the page anew (a bookmark, an address you
+  type in) instead of moving inside the app, the plugin may notice the move only at
+  your first input on the new page. The time until then can go to the place you left.
+- A session you rename or delete shows in the **By session** list at once. A title that
+  the app changes by itself during a turn shows the next time the list is read: when a
+  stretch ends or the page is opened again.
+- Switching **Time per session** off does not remove the session ids that are already
+  in the history.
+- Version 0.1.0 can read the files of version 0.2.0 and shows the same totals. If you go
+  back to it and change a setting there, it saves the settings without
+  **Time per session**, and a later 0.2.0 starts with it switched on again.
 
 ## Why this exists
 
@@ -191,7 +248,7 @@ These are open requests in the LearnHarness repository, read again on 2026-11-27
 
 | Request | What it asks for, in its own words | Covered here |
 | --- | --- | --- |
-| [#195 Study Session Timer](https://github.com/amosblomqvist/learnharness/issues/195) | A timer that "should only count time when the app is actively in focus" | Yes, but per day, not per conversation |
+| [#195 Study Session Timer](https://github.com/amosblomqvist/learnharness/issues/195) | A timer that "should only count time when the app is actively in focus" | Yes, per day and per session |
 | [#344 Pomodoro Timer and Background Noise](https://github.com/amosblomqvist/learnharness/issues/344) | "focus/break presets, such as 25/5, 50/10, and custom durations" | The timer and the lengths, not the noise |
 | [#923 learning breaks in teaching lessons](https://github.com/amosblomqvist/learnharness/issues/923) | "Long study sessions in LearnHarness run without pauses." | Breaks, but the tutor does not suggest them |
 | [#931 Time awareness, directed study blocks](https://github.com/amosblomqvist/learnharness/issues/931) | A way to tell the tutor how much time you have | No |
@@ -263,14 +320,16 @@ npm run package  # builds, then writes release/study-timer-<version>.zip
 
 | Path | Content |
 | --- | --- |
-| `src/core/` | The rules, as pure functions: stretches, breaks, rounds, what to show, per-day totals. Shared by the backend and the page. |
-| `src/backend/` | The data files and the operations the page can call. |
+| `src/core/` | The rules, as pure functions: stretches, breaks, rounds, what to show, totals per day and per session. Shared by the backend and the page. |
+| `src/backend/` | The data files, the operations the page can call, and the titles from the app's session list. |
 | `src/frontend/` | Activity sensing, the button, the dialogs, the page, the settings rows. |
 | `src/styles.css` | Scoped styles that use only the app's theme variables. |
 | `tests/` | One test file per module. Page code is tested against a stand-in for the plugin host with the real backend behind it. |
 
 The plugin uses only the documented plugin API of LearnHarness and standard browser
-APIs (focus and input events, Web Audio). It imports no app code.
+APIs (focus and input events, Web Audio). It imports no app code. About sessions it
+uses two calls: the address of the open page and the session list. It never asks for
+a session's record.
 `scripts/install-plugin-local.mjs` is the local-install helper from the LearnHarness
 repository, copied unchanged.
 
