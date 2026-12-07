@@ -283,6 +283,90 @@
 	font-weight: 600;
 }
 
+/* ---- time by session ---- */
+
+.st-sessions-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+}
+
+.st-ranges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+/* The range switch is made of the plugin's own buttons, because the host's button
+ * has no pressed state. Everything they look like comes from the theme. */
+.st-range {
+	display: inline-grid;
+	align-content: center;
+	justify-items: center;
+	margin: 0;
+	padding: 4px 12px;
+	border: 1px solid var(--border, GrayText);
+	border-radius: var(--radius-md, 8px);
+	background: transparent;
+	color: var(--st-secondary);
+	font: inherit;
+	font-size: var(--text-sm, 12.5px);
+	cursor: pointer;
+}
+
+/* A hidden copy of the label in the heavier weight gives a button the same width
+ * whether it is selected or not, so its neighbours do not move. */
+.st-range::after {
+	content: attr(data-label);
+	height: 0;
+	overflow: hidden;
+	visibility: hidden;
+	font-weight: 700;
+}
+
+.st-range:hover {
+	background: var(--accent, Canvas);
+	color: var(--accent-foreground, CanvasText);
+}
+
+/* Selected: filled, outlined in the text colour and heavier, so that it is not told
+ * apart by colour alone. */
+.st-range[aria-pressed="true"] {
+	border-color: var(--foreground, CanvasText);
+	background: var(--accent, Canvas);
+	color: var(--accent-foreground, CanvasText);
+	font-weight: 700;
+}
+
+.st-range:focus-visible {
+	outline: 2px solid var(--ring, Highlight);
+	outline-offset: 2px;
+}
+
+.st-sessions .st-actions {
+	margin-top: 0;
+}
+
+/* A long title is cut with an ellipsis. The cell still holds the whole title, for a
+ * screen reader and as a tooltip. The title column takes the room the others leave. */
+.st-sessions-table tbody th {
+	width: 100%;
+	max-width: 0;
+}
+
+.st-session-title {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.st-session-kind {
+	color: var(--st-secondary);
+}
+
 /* ---- a narrow pane: a phone-sized window, or a small window with the sidebar open ---- */
 
 @container st-page (max-width: 520px) {
@@ -334,5 +418,34 @@
 	.st-table tbody td:nth-child(n + 3) {
 		color: var(--st-secondary);
 		font-size: var(--text-sm, 12.5px);
+	}
+
+	/* By session: the time stays beside the title, and the kind goes under it. A row
+	 * without a kind is one line. */
+	.st-sessions-table tbody th {
+		width: auto;
+		max-width: none;
+	}
+
+	.st-sessions-table tbody td.st-session-time {
+		grid-area: 1 / 2;
+		color: var(--foreground, CanvasText);
+		font-size: inherit;
+		text-align: right;
+	}
+
+	.st-sessions-table tbody td.st-session-kind {
+		grid-area: 2 / 1 / auto / -1;
+		font-size: var(--text-sm, 12.5px);
+		text-align: left;
+	}
+
+	.st-sessions-table tbody td.st-session-kind:empty {
+		display: none;
+	}
+
+	/* A touch target of at least 44 px. */
+	.st-range {
+		min-height: 44px;
 	}
 }
