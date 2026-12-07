@@ -6,20 +6,38 @@ import { PING_EVERY_MS, createTracker } from '../src/frontend/tracker.js';
 const T0 = Date.UTC(2026, 10, 27, 14, 0, 0);
 
 /** A window, a document and a client, each reduced to what the tracker uses. */
-function setup(t, { phase = 'idle', counting = false } = {}) {
+function setup(t, { phase = 'idle', counting = false, timePerSession = true } = {}) {
 	const win = new EventTarget(), doc = new EventTarget();
-	const page = { win, doc, clock: T0, focused: true, visibility: 'visible', sent: [], noted: [], settle: [] };
+	const page = {
+		win, doc, clock: T0, focused: true, visibility: 'visible', sent: [], noted: [], settle: [],
+		/** Where this window is (a session id, or null), and where it was at each sent call. */
+		place: null, places: [],
+		/** The backend treats reports as old: an open stretch stays in the session it has. */
+		old: false,
+	};
 	doc.hasFocus = () => page.focused;
 	Object.defineProperty(doc, 'visibilityState', { get: () => page.visibility });
+	/** The latest snapshot, reduced to the setting and the open stretch. */
+	const snapshotOf = stretch => ({ settings: { timePerSession }, state: { stretch } });
+	page.snapshotOf = snapshotOf;
 	const send = (operation, last) => {
 		page.sent.push({ operation, last });
-		// A sent ping opens a stretch, as the backend would report it.
-		if (operation === 'activity' && page.client.view) page.client.view = { ...page.client.view, phase: 'studying', counting: true };
-		if (operation === 'stop' && page.client.view) page.client.view = { ...page.client.view, phase: 'idle', counting: false };
+		page.places.push(page.place);
+		// A sent ping opens a stretch, as the backend would report it, in the place it came from.
+		if (operation === 'activity' && page.client.view) {
+			page.client.view = { ...page.client.view, phase: 'studying', counting: true };
+			if (!page.old || !page.client.snapshot?.state.stretch) page.client.snapshot = snapshotOf(timePerSession ? { session: page.place } : {});
+		}
+		if (operation === 'stop' && page.client.view) {
+			page.client.view = { ...page.client.view, phase: 'idle', counting: false };
+			page.client.snapshot = snapshotOf(null);
+		}
 		return new Promise((resolve, reject) => page.settle.push({ resolve, reject }));
 	};
 	page.client = {
 		view: phase === null ? null : { phase, counting },
+		snapshot: phase === null ? null : snapshotOf(counting ? (timePerSession ? { session: null } : {}) : null),
+		place: () => page.place,
 		noteInput: ms => page.noted.push(ms),
 		activity: last => send('activity', last),
 		stop: last => send('stop', last),
@@ -213,4 +231,170 @@ test('after dispose the tracker listens to nothing', async t => {
 	page.win.dispatchEvent(new Event('blur'));
 	page.tracker.tick();
 	assert.deepEqual(page.sent, []);
+});
+
+// ─── A move to another session or page ───────────────────────────────────────
+
+const A = 'chat_mb2k1x9q_1a2b3c4d', B = 'chat_mb2k2z00_9f8e7d6c';
+/** A window in `session` that is counting there and has reported everything. */
+async function studyingIn(t, session, options) {
+	const page = setup(t, options);
+	page.place = session;
+	page.input();
+	await page.finish();
+	return page;
+}
+/** A second of nothing, then the tick that comes once a second. */
+const second = async page => { page.advance(SECOND); page.tracker.tick(); await page.finish(); };
+
+test('a move while time is counted is reported on the next tick, with the last input', async t => {
+	const page = await studyingIn(t, A);
+	page.advance(4 * SECOND);
+	page.input('pointerdown'); // the click on another session: inside the interval, so not reported yet
+	assert.equal(page.sent.length, 1);
+	page.place = B; // the address has changed
+	page.advance(600);
+	page.tracker.tick();
+	assert.deepEqual(page.sent.at(-1), { operation: 'activity', last: T0 + 4 * SECOND });
+	assert.equal(page.places.at(-1), B);
+	assert.equal(page.sent.length, 2, 'not after the 15 seconds of the interval, but now');
+});
+
+test('a move is reported also when its input was reported already', async t => {
+	const page = await studyingIn(t, A);
+	page.place = B;
+	await second(page);
+	assert.deepEqual(page.sent, [{ operation: 'activity', last: T0 }, { operation: 'activity', last: T0 }]);
+	assert.deepEqual(page.places, [A, B]);
+});
+
+test('input that comes with the move reports it without waiting for the tick', async t => {
+	const page = await studyingIn(t, A);
+	page.place = B;
+	page.advance(300);
+	page.input('pointermove');
+	assert.deepEqual(page.sent.at(-1), { operation: 'activity', last: T0 + 300 });
+	assert.equal(page.places.at(-1), B);
+});
+
+test('once the stretch is in the place of the window the interval applies again', async t => {
+	const page = await studyingIn(t, A);
+	page.place = B;
+	await second(page);
+	assert.equal(page.sent.length, 2);
+	for (let count = 0; count < 10; count++) { page.advance(SECOND); page.input('pointermove'); page.tracker.tick(); }
+	assert.equal(page.sent.length, 2);
+});
+
+test('the report of a move is not repeated while neither the place nor the input changes', async t => {
+	const page = await studyingIn(t, A);
+	page.old = true; // the backend has newer input from elsewhere: the stretch stays in A
+	page.place = B;
+	for (let count = 0; count < 10; count++) await second(page);
+	assert.equal(page.sent.length, 2, 'one report for the move, not one a second');
+	assert.equal(page.client.snapshot.state.stretch.session, A);
+});
+
+test('new input after a move that was treated as old is reported at once', async t => {
+	const page = await studyingIn(t, A);
+	page.old = true;
+	page.place = B;
+	await second(page);
+	page.old = false;
+	page.advance(2 * SECOND);
+	page.input(); // well inside the interval
+	assert.deepEqual(page.sent.at(-1), { operation: 'activity', last: T0 + 3 * SECOND });
+	assert.equal(page.sent.length, 3);
+	assert.equal(page.client.snapshot.state.stretch.session, B);
+});
+
+test('a second move is reported like the first', async t => {
+	const page = await studyingIn(t, A);
+	page.place = B;
+	await second(page);
+	page.place = null; // on to the home page
+	await second(page);
+	page.place = A; // and back
+	await second(page);
+	assert.deepEqual(page.places, [A, B, null, A]);
+});
+
+test('a move waits for a report that is on its way', async t => {
+	const page = setup(t);
+	page.place = A;
+	page.input(); // this report has not come back yet
+	page.place = B;
+	page.advance(SECOND);
+	page.tracker.tick();
+	assert.equal(page.sent.length, 1);
+	await page.finish();
+	page.tracker.tick();
+	assert.deepEqual(page.places, [A, B]);
+});
+
+test('a move sends nothing while nothing is counted: it never starts counting', async t => {
+	const idle = await studyingIn(t, A);
+	idle.client.view = { phase: 'idle', counting: false }; // the idle limit passed
+	idle.place = B;
+	for (let count = 0; count < 5; count++) await second(idle);
+	assert.equal(idle.sent.length, 1, 'idle');
+
+	for (const phase of ['paused', 'onBreak', 'breakOver']) {
+		const page = await studyingIn(t, A);
+		page.client.view = { phase, counting: false };
+		page.client.snapshot = page.snapshotOf(null);
+		page.place = B;
+		for (let count = 0; count < 5; count++) await second(page);
+		assert.equal(page.sent.length, 1, phase);
+	}
+});
+
+test('a window that has seen no input has no move to report', async t => {
+	const page = setup(t, { phase: 'studying', counting: true }); // another window is counting
+	page.client.snapshot = page.snapshotOf({ session: A });
+	page.place = B;
+	for (let count = 0; count < 5; count++) await second(page);
+	assert.deepEqual(page.sent, []);
+});
+
+test('a move in a window that is not in focus is not reported', async t => {
+	const page = await studyingIn(t, A);
+	page.place = B;
+	page.focused = false;
+	await second(page);
+	page.focused = true;
+	page.visibility = 'hidden';
+	await second(page);
+	assert.equal(page.sent.length, 1);
+});
+
+test('with the setting off a move is nothing to report', async t => {
+	const page = await studyingIn(t, A, { timePerSession: false });
+	page.place = B;
+	for (let count = 0; count < 10; count++) await second(page);
+	page.input('pointermove');
+	assert.equal(page.sent.length, 1, 'input still waits for its interval');
+});
+
+test('a stretch without a session is moved to the place of this window by its next input', async t => {
+	// For example a stretch that a window still running the 0.1.0 page code has opened.
+	const page = await studyingIn(t, A);
+	page.client.snapshot = page.snapshotOf({});
+	await second(page);
+	assert.equal(page.sent.length, 1, 'this window has nothing new to say yet');
+	page.input('pointermove'); // inside the interval, and reported at once all the same
+	assert.deepEqual(page.sent.at(-1), { operation: 'activity', last: T0 + SECOND });
+	assert.deepEqual(page.places, [A, A]);
+	assert.deepEqual(page.client.snapshot.state.stretch, { session: A });
+});
+
+test('leaving the window right after a move passes on the input with the new place', async t => {
+	const page = await studyingIn(t, A);
+	page.advance(2 * SECOND);
+	page.input('pointerdown');
+	page.place = B;
+	page.focused = false;
+	page.win.dispatchEvent(new Event('blur')); // before the tick has seen the move
+	assert.deepEqual(page.sent.at(-1), { operation: 'stop', last: T0 + 2 * SECOND });
+	assert.equal(page.places.at(-1), B);
 });

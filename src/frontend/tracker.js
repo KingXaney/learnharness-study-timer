@@ -2,6 +2,10 @@
  *
  * Only the time of an input event is used. Which key was pressed, what was typed
  * and where the pointer is are never read.
+ *
+ * It also notices when this window has moved to another session or page while
+ * time is being counted, and says so at once: the backend then ends the stretch
+ * at the last input and starts the next one in the new place.
  */
 
 /** While there is new input, it is reported at most this often. */
@@ -17,8 +21,8 @@ const SILENT_PHASES = new Set(['paused', 'onBreak', 'breakOver']);
 export function createTracker({ win, doc, client, now = Date.now, pingEveryMs = PING_EVERY_MS }) {
 	/** The latest input seen in this window while it was in focus. */
 	let lastInput = null;
-	/** The input time that the latest report covered. */
-	let reported = null;
+	/** The input time that the latest report covered, and the place it came from. */
+	let reported = null, reportedPlace;
 	let lastReportAt = null;
 	/** A report is on its way. */
 	let pending = false;
@@ -30,19 +34,33 @@ export function createTracker({ win, doc, client, now = Date.now, pingEveryMs = 
 	const inFocus = () => doc.visibilityState === 'visible' && doc.hasFocus();
 	const canReport = () => Boolean(client.view) && !SILENT_PHASES.has(client.view.phase);
 	const unreported = () => lastInput !== null && (reported === null || lastInput > reported);
+	/** Time is being counted for another place than the one this window is in. */
+	function misplaced(place) {
+		const { settings, state } = client.snapshot ?? {};
+		return Boolean(settings?.timePerSession && client.view.counting && state.stretch && state.stretch.session !== place);
+	}
 
-	function report() {
+	/** The client adds the place to the call; `place` is what it reads at this moment. */
+	function report(place) {
 		reported = lastInput;
+		reportedPlace = place;
 		lastReportAt = now();
 		pending = true;
 		open = true;
 		client.activity(lastInput).catch(() => {}).finally(() => { pending = false; });
 	}
 
-	/** Report at once when nothing is being counted; otherwise once per interval. */
+	/** Report at once when nothing is being counted, or when the window has moved;
+	 * otherwise once per interval. */
 	function consider() {
-		if (disposed || pending || !unreported() || !canReport() || !inFocus()) return;
-		if (!open || !client.view.counting || now() - lastReportAt >= pingEveryMs) report();
+		if (disposed || pending || lastInput === null || !canReport() || !inFocus()) return;
+		const place = client.place();
+		// A move is reported with the last input, also when that input was reported before.
+		// It is not repeated until the place or the input changes: the backend may have
+		// newer input from elsewhere and keep the stretch where it is.
+		if (misplaced(place) && (unreported() || place !== reportedPlace)) { report(place); return; }
+		if (!unreported()) return;
+		if (!open || !client.view.counting || now() - lastReportAt >= pingEveryMs) report(place);
 	}
 
 	function onInput() {
@@ -72,7 +90,7 @@ export function createTracker({ win, doc, client, now = Date.now, pingEveryMs = 
 	listen(win, 'pagehide', stop);
 
 	return {
-		/** Called once a second: report input that has waited for its interval. */
+		/** Called once a second: report input that has waited for its interval, or a move. */
 		tick: consider,
 		dispose() { disposed = true; controller.abort(); },
 	};
