@@ -15,7 +15,7 @@ function setup(t, { prepare } = {}) {
 	return { fixture, client, registration, rows, row };
 }
 
-test('nine rows, in the agreed order, with their ranges', async t => {
+test('ten rows, in the agreed order, with their ranges', async t => {
 	const { client, rows } = setup(t);
 	await client.refresh();
 	assert.deepEqual(rows().map(({ key, label, type, value, min, max, step }) => ({ key, label, type, value, min, max, step })), [
@@ -28,6 +28,7 @@ test('nine rows, in the agreed order, with their ranges', async t => {
 		{ key: 'idleMinutes', label: 'Idle limit (minutes)', type: 'number', value: 5, min: 1, max: 60, step: 1 },
 		{ key: 'soundEnabled', label: 'Sound', type: 'toggle', value: true, min: undefined, max: undefined, step: undefined },
 		{ key: 'dailyGoalMinutes', label: 'Daily goal (minutes)', type: 'number', value: 60, min: 0, max: 1440, step: 1 },
+		{ key: 'timePerSession', label: 'Time per session', type: 'toggle', value: true, min: undefined, max: undefined, step: undefined },
 	]);
 	for (const row of rows()) {
 		assert.equal(typeof row.description, 'string');
@@ -39,7 +40,7 @@ test('nine rows, in the agreed order, with their ranges', async t => {
 
 test('rows wait, disabled, until the saved settings are known', async t => {
 	const { client, rows, row } = setup(t, { prepare: fixture => fixture.backend('settings-set', { patch: { studyMinutes: 50 } }) });
-	assert.equal(rows().length, 9);
+	assert.equal(rows().length, 10);
 	assert.ok(rows().every(candidate => candidate.disabled === true));
 	await client.refresh();
 	assert.equal(row('studyMinutes').value, 50);
@@ -50,12 +51,29 @@ test('a change is saved first and shown after', async t => {
 	const { fixture, client, row } = setup(t);
 	await client.refresh();
 	await row('studyMinutes').onChange(45);
-	assert.deepEqual(fixture.calls.at(-1), { operation: 'settings-set', input: { patch: { studyMinutes: 45 }, client: 'this-window' } });
+	assert.equal(fixture.calls.at(-1).operation, 'settings-set');
+	assert.deepEqual(fixture.calls.at(-1).input.patch, { studyMinutes: 45 });
+	assert.equal(fixture.calls.at(-1).input.client, 'this-window');
 	assert.equal(row('studyMinutes').value, 45);
 	assert.equal(fixture.backend('snapshot', {}).settings.studyMinutes, 45);
 
 	await row('soundEnabled').onChange(false);
 	assert.equal(row('soundEnabled').value, false);
+});
+
+test('time per session is a switch that says what is stored', async t => {
+	const { fixture, client, row } = setup(t);
+	await client.refresh();
+	assert.equal(row('timePerSession').type, 'toggle');
+	assert.equal(row('timePerSession').description, "Note which session is open while time is counted, to show time by session. Only the session's id is stored, never its title or what is said in it.");
+	assert.equal(row('timePerSession').validate, undefined);
+
+	await row('timePerSession').onChange(false);
+	assert.deepEqual(fixture.calls.at(-1).input.patch, { timePerSession: false });
+	assert.equal(row('timePerSession').value, false, 'shown once it is saved');
+	assert.equal(fixture.backend('snapshot', {}).settings.timePerSession, false);
+	await row('timePerSession').onChange(true);
+	assert.equal(row('timePerSession').value, true);
 });
 
 test('a value outside its range is explained in the row and not saved', async t => {

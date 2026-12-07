@@ -1,4 +1,4 @@
-/** The plugin's Settings page: nine rows, rendered by the host. The host neither
+/** The plugin's Settings page: ten rows, rendered by the host. The host neither
  * loads nor saves them, so each change is saved through the backend first and only
  * the saved value is shown. */
 import { DEFAULT_SETTINGS, SETTING_LABELS, SETTING_RANGES, settingError } from '../core/settings.js';
@@ -13,6 +13,7 @@ const ROWS = [
 	['idleMinutes', 'Counting stops after this long without keyboard, mouse or touch input.'],
 	['soundEnabled', 'Play a short chime when a break is due and when a break ends.'],
 	['dailyGoalMinutes', 'Study time to reach each day. 0 turns the goal and the streak off.'],
+	['timePerSession', "Note which session is open while time is counted, to show time by session. Only the session's id is stored, never its title or what is said in it."],
 ];
 const IN_MINUTES = key => key.endsWith('Minutes');
 

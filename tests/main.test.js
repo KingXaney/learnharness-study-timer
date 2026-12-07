@@ -29,7 +29,7 @@ test('activation registers the view, the button, the settings and fetches the st
 	assert.deepEqual([...fixture.views.keys()], ['history']);
 	assert.equal(fixture.views.get('history').name, 'Study Timer');
 	assert.deepEqual([...fixture.placements.keys()], ['sidebar', 'session-top-bar']);
-	assert.equal(fixture.settings.schema.rows.length, 9);
+	assert.equal(fixture.settings.schema.rows.length, 10);
 	assert.deepEqual(fixture.operations(), ['snapshot']);
 	assert.equal(label(), 'Study 0m');
 	assert.deepEqual(fixture.openDialogs(), []);
