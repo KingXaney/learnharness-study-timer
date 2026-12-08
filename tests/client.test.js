@@ -148,6 +148,52 @@ test('the history is loaded on demand and reloaded when it grows', async t => {
 	assert.equal(fixture.operations().at(-1), 'stop', 'nobody wants the history any more');
 });
 
+/** Makes reads of the history fail and counts them. After `cap` reads they work
+ * again, so that a client that asks in a loop fails its test instead of hanging it. */
+function failingHistory(fixture, cap = 25) {
+	const reads = { count: 0 };
+	fixture.fail = operation => (operation === 'history' && ++reads.count <= cap ? new Error('Could not read log.jsonl: permission denied.') : null);
+	return reads;
+}
+
+test('a history that cannot be read is asked for once, not again and again', async t => {
+	const { fixture, client } = setup(t);
+	await client.refresh();
+	const reads = failingHistory(fixture);
+	client.wantHistory();
+	await fixture.settle();
+	assert.equal(reads.count, 1, 'one read, and no second one by itself');
+	assert.equal(client.status, 'error');
+	assert.equal(client.error, 'Could not read log.jsonl: permission denied.');
+	assert.equal(client.history, null);
+	assert.equal(client.view.phase, 'idle', 'the last known state is still there');
+
+	client.tick();
+	await fixture.settle();
+	assert.equal(reads.count, 1, 'time passing does not ask again');
+});
+
+test('after a failed read the next call that succeeds asks for the history once more', async t => {
+	const { fixture, client } = setup(t);
+	await client.refresh();
+	const reads = failingHistory(fixture);
+	client.wantHistory();
+	await fixture.settle();
+
+	await client.refresh(); // what Retry does; an activity report does the same
+	await fixture.settle();
+	assert.equal(reads.count, 2, 'one more read, and again no loop');
+	assert.equal(client.status, 'error');
+
+	fixture.fail = null;
+	await client.refresh();
+	await fixture.settle();
+	assert.equal(client.status, 'ready');
+	assert.equal(client.error, null);
+	assert.equal(client.history.length, 1, 'the first goal entry');
+	assert.deepEqual(fixture.operations(), ['snapshot', 'history', 'snapshot', 'history', 'snapshot', 'history']);
+});
+
 test('the summary counts the open stretch and what has just gone idle', async t => {
 	const { fixture, client } = setup(t);
 	await client.refresh();
@@ -308,6 +354,28 @@ test('titles are asked for only while a list wants them, in the same call as the
 	assert.equal(Object.hasOwn(fixture.calls.at(-1).input, 'names'), false, 'the history alone is read again');
 	assert.equal(fixture.listReads, 1);
 	plain();
+});
+
+test('titles asked for while a read fails come with the next read that works', async t => {
+	const { fixture, client } = setup(t);
+	fixture.sessions = [listed(A, 'Linear algebra: eigenvalues')];
+	fixture.study(0, 3, A);
+	fixture.clock = at(4);
+	fixture.backend('stop', { client: 'other-window' });
+	await client.refresh();
+	const reads = failingHistory(fixture);
+	client.wantHistory();
+	client.wantHistory({ names: true });
+	await fixture.settle();
+	assert.equal(reads.count, 1, 'two lists, one read');
+	assert.equal(client.sessions, undefined);
+
+	fixture.fail = null;
+	await client.refresh();
+	await fixture.settle();
+	assert.deepEqual(client.sessions, { [A]: { title: 'Linear algebra: eigenvalues', kind: 'teach' } });
+	assert.deepEqual(fixture.operations(), ['snapshot', 'history', 'snapshot', 'history'], 'one read brings the history and the titles');
+	assert.equal(fixture.calls.at(-1).input.names, true);
 });
 
 test('a rename and a deletion in the app are followed while a list wants titles', async t => {

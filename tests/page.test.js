@@ -202,6 +202,30 @@ const A = 'chat_mb2k1x9q_1a2b3c4d', B = 'chat_mb2k2z00_9f8e7d6c';
 const listed = (id, title, kind = 'teach') => ({ id, title, kind, messageCount: 3, busy: false, compacting: false });
 const minutes = text => { const [, hours, rest] = /^(?:(\d+) h ?)?(?:(\d+) min)?$/.exec(text); return Number(hours ?? 0) * 60 + Number(rest ?? 0); };
 
+test('a history that cannot be read is said once with Retry, and is not asked for in a loop', async t => {
+	const reads = { count: 0 };
+	const { fixture, container, shown, card } = await setup(t, {
+		prepare(fixture) {
+			fourDays(fixture);
+			// After 25 reads they work again, so that a loop fails this test instead of hanging it.
+			fixture.fail = operation => (operation === 'history' && ++reads.count <= 25 ? new Error('Could not read log.jsonl: permission denied') : null);
+		},
+	});
+	assert.equal(reads.count, 1, 'the page and its live block ask once between them');
+	assert.match(fixture.text(container), /Could not read log\.jsonl: permission denied Your records were not changed\./);
+	assert.equal(shown('cards'), false);
+	assert.equal(shown('days'), false);
+
+	await fixture.click(container, 'Retry');
+	assert.equal(reads.count, 2, 'Retry asks once more');
+	assert.match(fixture.text(container), /Your records were not changed\./);
+
+	fixture.fail = null;
+	await fixture.click(container, 'Retry');
+	assert.equal(shown('cards'), true);
+	assert.equal(card('all'), 'All time 3 h 16 min');
+});
+
 /** Today, in another window: 20 minutes in session A, 10 in B, 3 on the home page. Then it is 9:40. */
 function twoSessions(fixture) {
 	fixture.sessions = [listed(A, 'Linear algebra: eigenvalues'), listed(B, 'Practice: integrals', 'practice')];

@@ -87,7 +87,13 @@ export function createClient({ ctx, now = Date.now, clientId = randomId() }) {
 		const names = namesWanted > 0;
 		if (historyRevision === snapshot.revision && (!names || namesRevision === snapshot.revision)) return;
 		historyLoading = true;
-		request('history', names ? { names: true } : {}).catch(() => {}).finally(() => { historyLoading = false; syncHistory(); });
+		request('history', names ? { names: true } : {}).then(
+			// A list may have asked for the titles while this read was on its way.
+			() => { historyLoading = false; syncHistory(); },
+			// A read that failed is shown with Retry and is tried again after the next call
+			// that succeeds. Asking again at once would never end while the read keeps failing.
+			() => { historyLoading = false; },
+		);
 	}
 
 	return {
