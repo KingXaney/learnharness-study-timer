@@ -29,8 +29,18 @@ LearnHarness 0.8.0 and newer list Study Timer in their community catalog.
 3. Under **Installed plugins**, switch **Study Timer** on.
 
 The catalog checks the download against the checksum it has on record and installs
-the plugin switched off. To update, switch Study Timer off, install the update from the
-catalog, then restart LearnHarness before switching it on again.
+the plugin switched off.
+
+#### Updating from the catalog
+
+Your history and settings are kept.
+
+- **LearnHarness 0.9.0 and newer:** open Study Timer's settings with the button next to
+  it under **Installed plugins**, press **Update now**, then restart LearnHarness. Study
+  Timer can stay switched on. To have this done for you, switch on **Automatic updates**
+  there; it is off by default, and an update finishes the next time LearnHarness starts.
+- **LearnHarness 0.8.0:** switch Study Timer off, open it under **Browse community
+  plugins** and press **Update**. Restart LearnHarness, then switch it on again.
 
 The catalog only installs into a `study-timer` folder it created itself. If you
 installed Study Timer by hand, keep updating it by hand.
