@@ -4,6 +4,12 @@ A community plugin for [LearnHarness](https://github.com/amosblomqvist/learnharn
 It counts how long you study, reminds you to take breaks, and keeps a total for
 every day. It makes no model calls and sends nothing over the network.
 
+<img src="docs/images/quick-panel.png" width="560" alt="The quick panel: 18 minutes since the last break, next break in under 7 minutes, today's total, the time of this session, and buttons to pause, take a break or open the history">
+
+<img src="docs/images/history.png" width="800" alt="The history page: today, the last 7 days, all time and the streak, a 14-day chart with the daily goal, and the time of each session">
+
+*The quick panel and the history page, with example data.*
+
 - **Counts by itself.** Time counts while the LearnHarness window is in focus and you
   are active in it. Nothing to start, nothing to forget.
 - **Break reminders.** After 25 minutes of study a dialog offers a 5-minute break.
